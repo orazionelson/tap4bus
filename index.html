@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tap4Bus (alfa)</title>
+<style>
+/*
+VOICE: strumento tecnico, sobrio, da banco di lavoro
+IDEA: pannello di diagnostica del feed, come un registro di bordo
+PICTURE: la tabella dei mezzi in tempo reale è il contenuto principale
+COLOUR and TYPE: fondo chiaro, inchiostro scuro, un solo accento arancio; font di sistema
+LAYOUT: stato del feed in alto, tabella mezzi, calcolatore del profilo in fondo
+*/
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f8,#111417);--card:light-dark(#fff,#1a1e22);--ink:light-dark(#14181c,#e7eaed);--mut:light-dark(#5b6670,#9aa5ae);--line:light-dark(#dde2e6,#2b3137);--acc:#e8590c;--ok:light-dark(#1b7f3b,#4cc77a);--err:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+header,section{padding:20px max(4vw,16px)}
+h1{font-size:26px;line-height:1.15;margin:0 0 4px}
+h2{font-size:18px;margin:0 0 12px}
+p{margin:0 0 8px;max-width:75ch}
+.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--mut);font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+button,select,input{font:inherit;font-size:15px;min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#status{font-weight:600}
+#status.ok{color:var(--ok)}#status.err{color:var(--err)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-weight:600;color:var(--mut);position:sticky;top:0;background:var(--card)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end}
+.calc label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut)}
+#calcOut{margin-top:14px}
+#calcOut b{font-variant-numeric:tabular-nums}
+code{overflow-wrap:anywhere;font-size:13px}
+#err{display:none;margin-top:12px;border-left:3px solid var(--err);padding:8px 12px}
+#map{height:clamp(320px,55vh,560px);border-radius:6px;border:1px solid var(--line);margin-top:8px}
+#geoMsg{color:var(--mut)}
+#near{margin-top:12px}
+</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+<header>
+<h1>Tap4Bus <small style="font-size:14px;font-weight:500;color:var(--acc)">versione alfa</small></h1>
+<p class="mut">Legge il feed GTFS-Realtime pubblico di TEP direttamente dal browser, accumula le posizioni dei mezzi e misura ogni quanto arrivano i dati. In fondo c'è il calcolo del profilo di velocità ideale fra due fermate.</p>
+<p class="mut">Feed: <code id="feedUrl"></code></p>
+</header>
+
+<section>
+<div class="card">
+<h2>Stato del feed</h2>
+<div class="bar">
+<button id="toggle" class="pri">Ferma</button>
+<label>Intervallo di lettura
+<select id="every"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="15">15 s</option><option value="30">30 s</option></select>
+</label>
+<button id="csv">Scarica CSV</button>
+<button id="reset">Azzera</button>
+<span id="status">In attesa</span>
+</div>
+<div class="grid">
+<div class="kpi"><b id="kReads">0</b><span>letture del feed</span></div>
+<div class="kpi"><b id="kVeh">–</b><span>mezzi nell'ultima lettura</span></div>
+<div class="kpi"><b id="kAge">–</b><span>età del feed (header)</span></div>
+<div class="kpi"><b id="kHdr">–</b><span>aggiornamento mediano del feed</span></div>
+<div class="kpi"><b id="kDt">–</b><span>intervallo mediano fra posizioni dello stesso mezzo</span></div>
+<div class="kpi"><b id="kSpeed">–</b><span>mezzi con campo speed compilato</span></div>
+<div class="kpi"><b id="kSamples">0</b><span>posizioni distinte raccolte</span></div>
+</div>
+<div id="err"></div>
+</div>
+</section>
+
+<section>
+<div class="card">
+<h2>Mappa</h2>
+<p class="mut">I punti arancio sono i mezzi nell'ultima lettura del feed; passa sopra un punto per matricola, linea e velocità. Il comando La mia posizione usa la geolocalizzazione del browser: su un PC senza GPS la posizione è stimata dalla rete e può avere un errore di centinaia di metri.</p>
+<div class="bar">
+<button id="locate">La mia posizione</button>
+<span id="geoMsg"></span>
+</div>
+<div id="map"></div>
+<div id="near"></div>
+</div>
+</section>
+
+<section>
+<div class="card">
+<h2>Mezzi in servizio</h2>
+<p class="mut">v feed è il campo <code>position.speed</code> pubblicato da TEP; v GPS è calcolata dalle ultime due posizioni distinte. I dati restano in memoria finché la pagina è aperta: per conservarli usa Scarica CSV.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Mezzo</th><th>Linea</th><th>Stato</th><th>Fermata</th><th class="n">Campioni</th><th class="n">Δt mediano</th><th class="n">v feed</th><th class="n">v GPS</th><th class="n">Ultimo dato</th></tr></thead>
+<tbody id="rows"><tr><td colspan="9" class="mut">Nessun dato ancora.</td></tr></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section>
+<div class="card">
+<h2>Profilo ideale fra due fermate</h2>
+<p class="mut">Il bus parte da fermo, accelera con accelerazione costante <i>a</i>, procede a velocità costante <i>v</i> e frena con la stessa decelerazione fino a fermarsi. Dati la distanza <i>d</i> e il tempo di percorrenza <i>T</i>, la velocità di crociera più bassa che rispetta il tempo è v = (aT − √(a²T² − 4ad)) / 2.</p>
+<div class="calc">
+<label>Distanza d (m)<input id="cd" type="number" inputmode="decimal" value="400" min="1"></label>
+<label>Tempo di marcia T (s)<input id="cT" type="number" inputmode="decimal" value="60" min="1"></label>
+<label>Accelerazione a (m/s²)<input id="ca" type="number" inputmode="decimal" value="1.0" step="0.1" min="0.1"></label>
+<label>Velocità di picco osservata (km/h, facoltativa)<input id="cp" type="number" inputmode="decimal" value="45" min="0"></label>
+</div>
+<div id="calcOut"></div>
+</div>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const URL_VP='https://s3.eu-south-1.amazonaws.com/temporeale.cl.tep.pr.it/temporeale/vehicle_positions.pb';
+const $=id=>document.getElementById(id);
+$('feedUrl').textContent=URL_VP;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STATUS=['in arrivo','ferma','in viaggio'];
+
+/* ---- mappa e posizione dell'utente ---- */
+let map=null,layer=null,meMarker=null,meCircle=null,fitted=false,me=null,lastList=[];
+if(window.L){
+  map=L.map('map').setView([44.8015,10.328],13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+}else{
+  $('map').textContent='Mappa non disponibile: la libreria Leaflet non si è caricata (serve la connessione a internet).';
+}
+function updateMap(list){
+  if(!map)return;
+  layer.clearLayers();
+  const pts=[];
+  for(const o of list){
+    const p=o.L;if(!p.lat||!p.lon)continue;
+    L.circleMarker([p.lat,p.lon],{radius:6,weight:1,color:'#fff',fillColor:'#e8590c',fillOpacity:.9})
+      .bindTooltip(`Mezzo ${esc(p.label||o.k)} · linea ${esc(p.route)} · ${esc(kmh(p.speed))} km/h`)
+      .addTo(layer);
+    pts.push([p.lat,p.lon]);
+  }
+  if(!fitted&&pts.length&&!me){map.fitBounds(pts,{padding:[20,20],maxZoom:14});fitted=true}
+}
+function renderNear(){
+  const box=$('near');
+  if(!me){box.innerHTML='';return}
+  const near=lastList.filter(o=>o.L.lat&&o.L.lon).map(o=>({o,d:hav(me.lat,me.lon,o.L.lat,o.L.lon)})).sort((a,b)=>a.d-b.d).slice(0,5);
+  if(!near.length){box.innerHTML='<p class="mut">Nessun mezzo disponibile per il confronto.</p>';return}
+  box.innerHTML='<h2>Mezzi più vicini a te</h2><div class="scroll"><table><thead><tr><th>Mezzo</th><th>Linea</th><th class="n">Distanza</th><th class="n">v feed</th><th class="n">Ultimo dato</th></tr></thead><tbody>'+
+    near.map(({o,d})=>`<tr><td>${esc(o.L.label||o.k)}</td><td>${esc(o.L.route)}</td><td class="n">${d<1000?Math.round(d)+' m':(d/1000).toFixed(1)+' km'}</td><td class="n">${esc(kmh(o.L.speed))}</td><td class="n">${esc(fmtS(Date.now()/1000-o.L.ts))}</td></tr>`).join('')+
+    '</tbody></table></div>';
+}
+$('locate').onclick=()=>{
+  const msg=$('geoMsg');
+  if(!('geolocation' in navigator)){msg.textContent='Il browser non supporta la geolocalizzazione.';return}
+  msg.textContent='Rilevo la posizione…';
+  navigator.geolocation.getCurrentPosition(p=>{
+    me={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:p.timestamp};
+    msg.textContent=`Posizione rilevata alle ${new Date(me.t).toLocaleTimeString('it-IT')}, precisione ± ${Math.round(me.acc)} m.`;
+    if(map){
+      if(meMarker){meMarker.remove();meCircle.remove()}
+      meCircle=L.circle([me.lat,me.lon],{radius:me.acc,color:'#1971c2',weight:1,fillOpacity:.12}).addTo(map);
+      meMarker=L.circleMarker([me.lat,me.lon],{radius:7,color:'#fff',weight:2,fillColor:'#1971c2',fillOpacity:1}).bindTooltip('La tua posizione').addTo(map);
+      map.setView([me.lat,me.lon],Math.max(map.getZoom(),15));
+    }
+    renderNear();
+  },e=>{
+    const t={1:"permesso negato; consenti l'accesso alla posizione per questa pagina nelle impostazioni del browser",2:'posizione non disponibile',3:'tempo scaduto'};
+    msg.textContent='Impossibile rilevare la posizione: '+(t[e.code]||e.message)+'.';
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+};
+
+/* ---- decoder protobuf minimo per GTFS-Realtime ---- */
+const td=new TextDecoder();
+class R{
+  constructor(b){this.b=b;this.p=0;this.v=new DataView(b.buffer,b.byteOffset,b.byteLength)}
+  varint(){let r=0,m=1,x;do{x=this.b[this.p++];r+=(x&127)*m;m*=128}while(x&128);return r}
+  bytes(){const l=this.varint();const s=this.b.subarray(this.p,this.p+l);this.p+=l;return s}
+  str(){return td.decode(this.bytes())}
+  f32(){const x=this.v.getFloat32(this.p,true);this.p+=4;return x}
+  f64(){const x=this.v.getFloat64(this.p,true);this.p+=8;return x}
+  skip(w){if(w===0)this.varint();else if(w===1)this.p+=8;else if(w===2){const l=this.varint();this.p+=l}else if(w===5)this.p+=4;else throw new Error('wire type '+w)}
+}
+function msg(bytes,h){const r=new R(bytes);while(r.p<r.b.length){const k=r.varint(),f=Math.floor(k/8),w=k&7;if(!h(f,w,r))r.skip(w)}}
+function num(w,r){return w===5?r.f32():w===1?r.f64():null}
+function parseVP(b){
+  const v={};
+  msg(b,(f,w,r)=>{
+    if(f===1&&w===2){const t={};msg(r.bytes(),(f,w,r)=>{
+      if(w===2&&f===1){t.tripId=r.str();return true}
+      if(w===2&&f===5){t.routeId=r.str();return true}
+      if(w===0&&f===6){t.dir=r.varint();return true}
+      if(w===2&&f===3){t.startDate=r.str();return true}
+    });v.trip=t;return true}
+    if(f===2&&w===2){const p={};msg(r.bytes(),(f,w,r)=>{
+      if(w!==5&&w!==1)return false;
+      if(f===1)p.lat=num(w,r);else if(f===2)p.lon=num(w,r);else if(f===3)p.bearing=num(w,r);else if(f===4)p.odo=num(w,r);else if(f===5)p.speed=num(w,r);else return false;
+      return true});v.pos=p;return true}
+    if(f===3&&w===0){v.seq=r.varint();return true}
+    if(f===4&&w===0){v.status=r.varint();return true}
+    if(f===5&&w===0){v.ts=r.varint();return true}
+    if(f===7&&w===2){v.stopId=r.str();return true}
+    if(f===8&&w===2){const d={};msg(r.bytes(),(f,w,r)=>{
+      if(w!==2)return false;
+      if(f===1)d.id=r.str();else if(f===2)d.label=r.str();else if(f===3)d.plate=r.str();else return false;
+      return true});v.veh=d;return true}
+    return false;
+  });
+  return v;
+}
+function parseFeed(buf){
+  const out={hdr:{},vps:[]};
+  msg(buf,(f,w,r)=>{
+    if(f===1&&w===2){msg(r.bytes(),(f,w,r)=>{
+      if(f===1&&w===2){out.hdr.version=r.str();return true}
+      if(f===3&&w===0){out.hdr.ts=r.varint();return true}
+      return false});return true}
+    if(f===2&&w===2){const e={};msg(r.bytes(),(f,w,r)=>{
+      if(f===1&&w===2){e.id=r.str();return true}
+      if(f===4&&w===2){e.vp=parseVP(r.bytes());return true}
+      return false});
+      if(e.vp){e.vp.entityId=e.id;out.vps.push(e.vp)}
+      return true}
+    return false;
+  });
+  return out;
+}
+
+/* ---- stato ---- */
+let veh=new Map(), hdrTs=[], reads=0, lastFeed=null, timer=null, running=true;
+const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+const hav=(a,b,c,d)=>{const R=6371000,t=Math.PI/180,x=(c-a)*t,y=(d-b)*t,h=Math.sin(x/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+const fmtS=s=>s==null?'–':s<90?Math.round(s)+' s':(s/60).toFixed(1)+' min';
+const kmh=x=>x==null||isNaN(x)?'–':(x*3.6).toFixed(1);
+
+function ingest(feed){
+  lastFeed=feed;
+  if(feed.hdr.ts&&hdrTs[hdrTs.length-1]!==feed.hdr.ts)hdrTs.push(feed.hdr.ts);
+  const now=Date.now()/1000;
+  for(const v of feed.vps){
+    /* nel feed TEP vehicle.id è un indice di posizione (1000001, 1000002, ...) riassegnato a ogni lettura;
+       il numero di matricola stabile del mezzo è vehicle.label */
+    const key=v.veh?.label||v.veh?.id||v.entityId||'?';
+    const ts=v.ts||feed.hdr.ts||Math.round(now);
+    let arr=veh.get(key);if(!arr){arr=[];veh.set(key,arr)}
+    const last=arr[arr.length-1];
+    if(last&&last.ts===ts)continue;
+    arr.push({ts,lat:v.pos?.lat,lon:v.pos?.lon,speed:v.pos?.speed,route:v.trip?.routeId||'',trip:v.trip?.tripId||'',stop:v.stopId||'',seq:v.seq,status:v.status,label:v.veh?.label||'',plate:v.veh?.plate||'',hasTs:!!v.ts});
+  }
+}
+
+function render(){
+  $('kReads').textContent=reads;
+  const now=Date.now()/1000;
+  if(lastFeed){
+    $('kVeh').textContent=lastFeed.vps.length;
+    $('kAge').textContent=lastFeed.hdr.ts?fmtS(now-lastFeed.hdr.ts):'–';
+    const withSpeed=lastFeed.vps.filter(v=>v.pos&&v.pos.speed!=null).length;
+    $('kSpeed').textContent=lastFeed.vps.length?Math.round(100*withSpeed/lastFeed.vps.length)+'%':'–';
+  }
+  const hd=[];for(let i=1;i<hdrTs.length;i++)hd.push(hdrTs[i]-hdrTs[i-1]);
+  $('kHdr').textContent=hd.length?fmtS(median(hd)):'servono più letture';
+  const all=[];let n=0;const list=[];
+  for(const [k,a] of veh){
+    n+=a.length;const d=[];for(let i=1;i<a.length;i++)d.push(a[i].ts-a[i-1].ts);all.push(...d);
+    const L=a[a.length-1],P=a[a.length-2];
+    let vg=null;if(P&&L.lat!=null&&P.lat!=null&&L.ts>P.ts)vg=hav(P.lat,P.lon,L.lat,L.lon)/(L.ts-P.ts);
+    list.push({k,L,n:a.length,dt:median(d),vg,age:now-L.ts});
+  }
+  $('kSamples').textContent=n;
+  $('kDt').textContent=all.length?fmtS(median(all)):'servono più letture';
+  list.sort((x,y)=>(x.L.route).localeCompare(y.L.route,'it',{numeric:true})||x.k.localeCompare(y.k));
+  $('rows').innerHTML=list.length?list.map(o=>`<tr><td>${esc(o.L.label||o.k)}</td><td>${esc(o.L.route)}</td><td>${esc(STATUS[o.L.status]??'')}</td><td>${esc(o.L.stop)}</td><td class="n">${o.n}</td><td class="n">${esc(fmtS(o.dt))}</td><td class="n">${esc(kmh(o.L.speed))}</td><td class="n">${esc(kmh(o.vg))}</td><td class="n">${esc(fmtS(o.age))}</td></tr>`).join(''):'<tr><td colspan="9" class="mut">Nessun mezzo nel feed.</td></tr>';
+  lastList=list;updateMap(list);renderNear();
+}
+
+async function read(){
+  const st=$('status');
+  try{
+    const res=await fetch(URL_VP+'?_='+Date.now(),{cache:'no-store'});
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const buf=new Uint8Array(await res.arrayBuffer());
+    ingest(parseFeed(buf));reads++;
+    st.className='ok';st.textContent='Ultima lettura '+new Date().toLocaleTimeString('it-IT');
+    $('err').style.display='none';
+  }catch(e){
+    st.className='err';st.textContent='Lettura fallita';
+    const box=$('err');box.style.display='block';
+    box.textContent='Errore: '+e.message+'. Se il messaggio è generico (Failed to fetch, NetworkError), quasi certamente il bucket S3 di TEP non autorizza richieste CORS da questa origine: il browser scarica il file ma non lo consegna alla pagina. In quel caso la lettura diretta dal browser non è possibile senza un proxy o senza che TEP abiliti CORS sul bucket.';
+  }
+  render();
+}
+function schedule(){clearInterval(timer);if(running)timer=setInterval(read,+$('every').value*1000)}
+$('toggle').onclick=()=>{running=!running;$('toggle').textContent=running?'Ferma':'Riprendi';$('toggle').className=running?'pri':'';if(running)read();schedule()};
+$('every').onchange=schedule;
+$('reset').onclick=()=>{veh=new Map();hdrTs=[];reads=0;lastFeed=null;render()};
+$('csv').onclick=()=>{
+  const q=x=>{const s=String(x??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+  const lines=['vehicle_key,label,plate,route_id,trip_id,timestamp,iso_time,lat,lon,speed_kmh,stop_id,stop_sequence,status,ts_from_vehicle'];
+  for(const [k,a] of veh)for(const s of a)lines.push([k,s.label,s.plate,s.route,s.trip,s.ts,new Date(s.ts*1000).toISOString(),s.lat,s.lon,s.speed==null?'':(s.speed*3.6).toFixed(2),s.stop,s.seq??'',STATUS[s.status]??'',s.hasTs].map(q).join(','));
+  const blob=new Blob([lines.join('\n')],{type:'text/csv'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  const d=new Date(),p=x=>String(x).padStart(2,'0');
+  a.download=`tep_vehicle_positions_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+
+/* ---- calcolatore del profilo ---- */
+function calc(){
+  const d=+$('cd').value,T=+$('cT').value,a=+$('ca').value,vp=+$('cp').value/3.6;
+  const o=$('calcOut');
+  if(!(d>0&&T>0&&a>0)){o.textContent='Inserisci valori positivi.';return}
+  const disc=a*a*T*T-4*a*d;
+  if(disc<0){o.innerHTML=`Con a = ${esc(a)} m/s² il tratto non si percorre in ${esc(T)} s: serve un'accelerazione di almeno <b>${(4*d/(T*T)).toFixed(2)} m/s²</b> o un tempo di almeno <b>${(2*Math.sqrt(d/a)).toFixed(0)} s</b>.`;return}
+  const v=(a*T-Math.sqrt(disc))/2,ta=v/a,sa=v*v/(2*a),tc=T-2*ta;
+  let txt=`Velocità di crociera <b>${(v*3.6).toFixed(1)} km/h</b>; accelerazione per <b>${ta.toFixed(1)} s</b> su <b>${sa.toFixed(0)} m</b>, marcia costante per <b>${tc.toFixed(1)} s</b>, frenata per <b>${ta.toFixed(1)} s</b> su <b>${sa.toFixed(0)} m</b>. Velocità media del tratto ${(d/T*3.6).toFixed(1)} km/h.`;
+  if(vp>0){
+    if(vp>v){const r=1-(v*v)/(vp*vp);txt+=` Rispetto a un picco di ${(vp*3.6).toFixed(0)} km/h, l'energia cinetica dissipata nella frenata finale si riduce del <b>${(r*100).toFixed(0)}%</b>.`}
+    else txt+=' Il picco indicato è già inferiore alla velocità di crociera richiesta dall\'orario.';
+  }
+  o.innerHTML=txt;
+}
+for(const id of ['cd','cT','ca','cp'])$(id).addEventListener('input',calc);
+calc();
+read();schedule();
+}
+</script>
+</body>
+</html>
