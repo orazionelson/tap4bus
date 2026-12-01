@@ -164,6 +164,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .steps li.walk::before{background:transparent;border:2px dotted var(--muted);width:7px;height:7px}
 .rt{color:var(--early);font-weight:600}
 .pass{font-size:13px;color:var(--muted);margin-top:4px}
+.rtp{color:var(--ink);font-weight:600}.rtp:empty{display:none}
 .info{margin-top:8px;font-size:13px;color:var(--muted)}
 .info summary{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;font-weight:600;color:var(--ink);list-style:none}
 .info summary::-webkit-details-marker{display:none}
@@ -1152,7 +1153,7 @@ async function runTrip(){
     const when=ORA?'Partenza adesso':(MODE==='arr'?'Arrivo entro le ':'Partenza dalle ')+fmtT(t0)+' del '+dt.toLocaleDateString('it-IT');
     /* il tempo reale si dichiara solo se almeno una corsa proposta ha dati da trip_updates */
     const rtN=RT?OPTS.flatMap(J=>J.legs).filter(l=>l.type==='ride'&&RT.rt[l.trip]).length:0;
-    const src=ORA?(rtN?'con i ritardi in tempo reale dove TEP li pubblica':'con gli orari di tabella, perché TEP non pubblica dati in tempo reale per queste corse'):'con gli orari di tabella';
+    const src=ORA?(rtN?'con i ritardi in tempo reale dove TEP li pubblica':'con gli orari di tabella. Per le tratte in bus indico anche il passaggio previsto dei mezzi in arrivo, quando TEP lo pubblica'):'con gli orari di tabella';
     tripMsg(OPTS.length?`${when}. ${nSol} ${nSol===1?'soluzione':'soluzioni'} ${src}.`
       :MODE==='arr'?`Nessuna soluzione con arrivo entro le ${fmtT(t0)} e al massimo 2 cambi.`:'Nessuna soluzione nelle prossime 6 ore con al massimo 2 cambi.');
     renderOpts();drawJourney()
@@ -1174,6 +1175,24 @@ function rideStatus(l){
   if(!TRIP.RT)return'';
   if(!TRIP.RT.rt[l.trip])return' <span class="muted">(da orario)</span>';
   return` <span class="rt">tempo reale, ${esc(fmtDelay(l.dl))}</span>`}
+/* passaggio previsto alla fermata di salita: tra i mezzi diretti nel senso giusto che devono ancora arrivare
+   alla fermata, il primo orario previsto per quella fermata in trip_updates.pb (collegato per matricola).
+   TEP non pubblica trip_id: il mezzo previsto può essere una corsa diversa da quella di tabella proposta. */
+const LEGS=new Map();
+function predFor(l){
+  if(!ORA||!NET)return null;
+  const b=NET.sId[l.P.stops[l.from]],t0=now()-60;let best=null;
+  for(const v of V.values()){
+    const n=stopsToBoard(v,l);if(n==null)continue;
+    const u=TUv.get(v.id);if(!u)continue;
+    for(const s of u.stu||[]){if(s.stopId!==b)continue;const t=s.arrival?.time||s.departure?.time;if(t&&t>=t0&&(!best||t<best.t))best={t,v,n}}}
+  return best}
+const clock=t=>new Date(t*1000).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+function renderPreds(){
+  for(const el of document.querySelectorAll('#opts .rtp')){
+    const l=LEGS.get(el.dataset.leg),p=l&&predFor(l);
+    const txt=p?`Prossimo mezzo previsto a ${stopName(l.P.stops[l.from])} alle ${clock(p.t)} (${p.t-now()<60?'ora':'tra '+fmtMin(p.t-now())}, tempo reale, mezzo ${p.v.label})`:'';
+    if(el.textContent!==txt)el.textContent=txt}}
 function stepsHtml(J){
   if(J.walkOnly)return`<ol class="steps"><li class="walk">A piedi ${fmtMin(J.arr-J.dep)} (${J.m} m) fino a destinazione.</li></ol>`;
   const li=[],L0=J.legs;
@@ -1187,10 +1206,12 @@ function stepsHtml(J){
     const r=route(l.P.route),head=NET.tHead[l.trip];
     const prevRide=i>0&&L0[i-1].type==='ride';
     let pass='';
-    if(ORA){const ps=nextPasses(l,3);if(ps.length)pass=`<div class="pass">Prossimi passaggi a questa fermata: ${ps.map(x=>`${fmtT(x.t)} (${x.t-TRIP.t0<60?'ora':'tra '+fmtMin(x.t-TRIP.t0)}${x.rt?', tempo reale':''})`).join(' · ')}</div>`}
+    if(ORA){const ps=nextPasses(l,3);if(ps.length)pass=`<div class="pass">Prossimi passaggi a questa fermata: ${ps.map(x=>`${fmtT(x.t)} (${x.t-TRIP.t0<60?'ora':'tra '+fmtMin(x.t-TRIP.t0)}${x.rt?', tempo reale':''})`).join(' · ')}</div>`;
+      const k='L'+LEGS.size;LEGS.set(k,l);pass+=`<div class="pass rtp" data-leg="${k}"></div>`}
     li.push(`<li style="${sty(r)}">${prevRide?'Cambio alla stessa fermata. ':''}<b>Linea ${esc(r.short)}</b>${head?' direzione '+esc(head):''}: sali a <b>${esc(stopName(l.P.stops[l.from]))}</b> alle <b>${fmtT(l.dep)}</b>${rideStatus(l)}, scendi a <b>${esc(stopName(l.P.stops[l.to]))}</b> alle ${fmtT(l.arr)} (${l.to-l.from} ${l.to-l.from===1?'fermata':'fermate'}).${pass}</li>`)});
   return`<ol class="steps">${li.join('')}</ol>`}
 function renderOpts(){
+  LEGS.clear();
   const p=$('p-viaggio'),had=p.classList.contains('res');p.classList.toggle('res',OPTS.length>0);
   /* la mappa era nascosta (telefono): Leaflet deve rileggere le dimensioni prima di inquadrare il percorso */
   if(!had&&OPTS.length)tmap.invalidateSize(false);
@@ -1268,7 +1289,9 @@ function drawRT(){
     for(const v of V.values()){
       const n=stopsToBoard(v,l);if(n==null)continue;
       const where=n===0?`alla fermata ${bn} o in arrivo`:`a ${n} ${n===1?'fermata':'fermate'} da ${bn}`;
-      L.marker([v.lat,v.lon],{icon:icon(v),keyboard:false}).bindTooltip(esc(`Linea ${route(v.route).short} verso ${l.P.head||NET.tHead[l.trip]} · ${where} · mezzo ${v.label}`)).addTo(rtLayer)}}}
+      const pt=(TUv.get(v.id)?.stu||[]).find(s=>s.stopId===NET.sId[l.P.stops[l.from]]),pt2=pt&&(pt.arrival?.time||pt.departure?.time);
+      L.marker([v.lat,v.lon],{icon:icon(v),keyboard:false}).bindTooltip(esc(`Linea ${route(v.route).short} verso ${l.P.head||NET.tHead[l.trip]} · ${where}${pt2?' · previsto alle '+clock(pt2):''} · mezzo ${v.label}`)).addTo(rtLayer)}}
+  renderPreds()}
 
 $('tripForm').addEventListener('submit',e=>{e.preventDefault();runTrip()});
 for(const k of ['from','to'])$(k).addEventListener('input',()=>{if($(k).getAttribute('aria-invalid')==='true')setFieldErr(k,'')});

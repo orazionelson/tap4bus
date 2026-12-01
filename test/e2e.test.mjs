@@ -172,6 +172,10 @@ test('viaggio: sulla mappa solo i mezzi nel senso giusto prima della fermata di 
   const tips = await p.$$eval('#tmap .m', n => n.map(x => x.dataset.tip));
   assert.equal(tips.length, 1, tips.join(' | '));
   assert.match(tips[0], /Linea 7 verso Ospedale .* mezzo 5110/, '4404 va verso Stazione e non compare');
+  assert.match(tips[0], /previsto alle \d\d:\d\d/, 'orario previsto alla fermata di salita nel suggerimento');
+  const rtp = (await texts(p, '.opt.sel .rtp, .opt .rtp')).find(Boolean) || '';
+  assert.match(rtp, /^Prossimo mezzo previsto a Barriera Repubblica alle \d\d:\d\d \(tra \d+ min, tempo reale, mezzo 5110\)$/);
+  assert.match(await p.textContent('#tripMsg'), /passaggio previsto dei mezzi in arrivo/);
 });
 
 test('strumenti: verifica di trip_updates.pb', async t => {
