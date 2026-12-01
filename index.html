@@ -100,9 +100,12 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .err details{margin-top:6px;font-size:13px}.err summary{cursor:pointer}
 #geoMsg{margin:8px 0 0}
 .bus{position:relative;width:40px;height:40px}
+/* Leaflet dà z-index:200 a ogni svg dentro .leaflet-map-pane: senza questi valori la goccia copre il numero */
+.leaflet-marker-icon .bus svg,.bus svg{z-index:0}
+.leaflet-marker-icon .bus b,.bus b{z-index:1}
 .bus svg{position:absolute;inset:0;transform-origin:50% 50%;width:40px;height:40px;overflow:visible;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
 .bus path{fill:var(--c);stroke:#fff;stroke-width:2.5;stroke-linejoin:round}
-.bus b{position:absolute;left:8px;top:8px;width:24px;height:24px;border-radius:50%;color:var(--t);display:grid;place-items:center;font:700 11px/1 "Space Grotesk",sans-serif;overflow:hidden;letter-spacing:-.02em}
+.bus b{position:absolute;left:8px;top:8px;width:24px;height:24px;border-radius:50%;color:var(--t);display:grid;place-items:center;font:700 12px/1 "Space Grotesk",sans-serif;overflow:hidden;letter-spacing:-.02em}
 .bus b.s{font-size:9px}
 .bus.sel path{stroke:#14171c;stroke-width:3.5}
 .bus.sel svg{filter:drop-shadow(0 0 0 #fff) drop-shadow(0 0 2px #fff) drop-shadow(0 2px 6px rgba(0,0,0,.5))}
@@ -162,6 +165,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .pass{font-size:13px;color:var(--muted);margin-top:4px}
 .legend{margin:10px 0 0;font-size:13px}
 .chip.all{padding:0 12px}
+.chip.more{padding:0 14px;border-style:dashed;color:var(--muted);font-weight:600}
 .chip.all small{margin-left:2px}
 .mapbtn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 12px;border:1px solid var(--edge);border-radius:22px;background:var(--bg);color:var(--ink);font:600 14px Inter,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .mapbtn:hover{background:var(--soft)}
@@ -222,7 +226,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
    <p id="multiHelp" class="muted help">Con l'interruttore attivo puoi seguire fino a 3 linee. La scelta resta salvata su questo dispositivo.</p>
    <div id="lines" class="lines" role="group" aria-label="Filtra per linea"></div>
    <p id="lineNote" class="muted" role="status"></p>
-   <p class="legend muted">Il numero sul disco è la linea e la punta indica il senso di marcia. Il capolinea verso cui va il mezzo è scritto nell'elenco e nel dettaglio («verso …»). Le linee in grigio adesso non hanno mezzi in servizio.</p>
+   <p class="legend muted">Il numero sul disco è la linea e la punta indica il senso di marcia. Il capolinea verso cui va il mezzo è scritto nell'elenco e nel dettaglio («verso …»). Le linee senza mezzi in servizio sono raccolte in fondo, e la ricerca le trova tutte.</p>
   </section>
   <section id="nearSec" class="block" hidden aria-labelledby="h-near">
    <p id="geoMsg" class="muted" role="status"></p>
@@ -656,11 +660,16 @@ function renderLines(){
   const q=$('q').value.trim().toLowerCase();
   const list=[...ids].map(route).filter(r=>!q||String(r.short).toLowerCase().includes(q)||r.long.toLowerCase().includes(q))
     .sort((a,b)=>((cnt.get(b.id)?1:0)-(cnt.get(a.id)?1:0))||nat(a.short,b.short));
+  /* le linee senza mezzi restano nascoste finché non si chiedono o non si cercano; quelle selezionate si vedono sempre */
+  const offN=list.filter(r=>!cnt.get(r.id)&&!RSEL.has(r.id)).length;
+  const shown=q||showOff?list:list.filter(r=>cnt.get(r.id)||RSEL.has(r.id));
+  const more=!q&&offN?`<button class="chip more" type="button" id="offToggle" aria-expanded="${showOff}">${showOff?'Nascondi le linee senza mezzi':`Altre ${offN} ${offN===1?'linea':'linee'} senza mezzi in servizio`}</button>`:'';
   const all=`<button class="chip all" type="button" data-all="1" aria-pressed="${!RSEL.size}" aria-label="Tutte le linee, ${V.size} ${V.size===1?'mezzo':'mezzi'} in servizio">Tutte le linee<small aria-hidden="true">${V.size}</small></button>`;
-  $('lines').innerHTML=all+(list.length?list.map(r=>{const c=cnt.get(r.id)||0;
+  $('lines').innerHTML=all+(list.length?shown.map(r=>{const c=cnt.get(r.id)||0;
     const on=RSEL.has(r.id),full=MULTI&&!on&&RSEL.size>=MAXL;
-    return `<button class="chip${c?'':' off'}${full?' full':''}" type="button" data-r="${esc(r.id)}" aria-pressed="${on}"${full?' aria-disabled="true"':''} aria-label="${esc('Linea '+r.short+(r.long?', '+r.long:'')+', '+(c?c+(c===1?' mezzo':' mezzi')+' in servizio':'nessun mezzo in servizio'))}" title="${esc(r.long)}"><span class="sw" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><small aria-hidden="true">${c||'—'}</small></button>`}).join('')
+    return `<button class="chip${c?'':' off'}${full?' full':''}" type="button" data-r="${esc(r.id)}" aria-pressed="${on}"${full?' aria-disabled="true"':''} aria-label="${esc('Linea '+r.short+(r.long?', '+r.long:'')+', '+(c?c+(c===1?' mezzo':' mezzi')+' in servizio':'nessun mezzo in servizio'))}" title="${esc(r.long)}"><span class="sw" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><small aria-hidden="true">${c||'—'}</small></button>`}).join('')+more
     :'<p class="empty">Nessuna linea corrisponde alla ricerca. Prova con il solo numero.</p>')}
+let showOff=false;
 
 const title=v=>{const r=route(v.route),h=headOf(v);return h?'verso '+h:(r.long||'Linea '+r.short)};
 const vItem=(v,right)=>{const r=route(v.route);
@@ -1173,6 +1182,7 @@ const pick=e=>{const b=e.target.closest('[data-v]');if(!b)return;const v=V.get(b
 $('vehicles').addEventListener('click',pick);
 $('near').addEventListener('click',pick);
 $('lines').addEventListener('click',e=>{
+  if(e.target.closest('#offToggle')){showOff=!showOff;renderLines();$('offToggle')?.focus();return}
   const b=e.target.closest('[data-r],[data-all]');if(!b)return;const r=b.dataset.r;
   if(b.dataset.all){lineNote('');setLines(new Set());return}
   if(!MULTI){setLines(RSEL.size===1&&RSEL.has(r)?new Set():new Set([r]));return}
