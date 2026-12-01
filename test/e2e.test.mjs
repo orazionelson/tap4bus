@@ -187,6 +187,17 @@ test('strumenti: verifica di trip_updates.pb', async t => {
   assert.equal(await k('tuLabel'), '4 (100%)');
   assert.equal(await k('tuLabelMatch'), '2 (50%)');
   assert.match(await p.textContent('#tuEx'), /non trovati negli orari: XYZ-123/);
+  // pannelli espandibili: stato aperto, gli altri chiusi con un riepilogo; l'apertura viene ricordata
+  const open_ = () => p.$$eval('details.panel', n => Object.fromEntries(n.map(d => [d.dataset.k, d.open])));
+  assert.deepEqual(await open_(), { stato: true, tu: false, imp: false, mezzi: false, calc: false });
+  assert.equal(await p.$$eval('details.panel details.panel', n => n.length), 0, 'pannelli non annidati');
+  assert.match(await p.textContent('#ps-tu'), /^4 corse · 2 con trip_id · 7 ritardi$/);
+  await p.click('details[data-k="tu"] > summary');
+  await p.waitForFunction(() => localStorage.getItem('tep.panel.tu') === '1');
+  await p.reload(); await p.waitForSelector('#vehicles li button', { state: 'attached' });
+  assert.equal((await open_()).tu, true, 'pannello riaperto dopo il ricaricamento');
+  await p.goto(server.url + '#profilo'); await p.waitForTimeout(200);
+  assert.equal((await open_()).calc, true, '#profilo apre il calcolatore');
 });
 
 test('telefono: inquadrature con mappe visibili e pannello del dettaglio', async t => {

@@ -113,9 +113,21 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .page{max-width:1120px;margin:0 auto;padding:22px 18px 48px}
 .page>p{max-width:75ch}
 .card{border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:16px}
+details.panel{padding:0}
+details.panel>summary{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px;row-gap:2px;min-height:52px;padding:10px 16px 10px 40px;cursor:pointer;list-style:none;position:relative}
+details.panel>summary::-webkit-details-marker{display:none}
+details.panel>summary::before{content:"";position:absolute;left:18px;top:50%;width:7px;height:7px;margin-top:-5px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+details.panel[open]>summary::before{transform:rotate(45deg);margin-top:-7px}
+details.panel>summary:focus-visible{outline:2px solid var(--focus);outline-offset:-2px;border-radius:10px}
+details.panel>summary .ch{margin:0}
+.psum{font-size:13px;color:var(--muted)}
+details.panel[open] .psum{display:none}
+details.panel>:not(summary){margin-left:16px;margin-right:16px}
+details.panel>:last-child{margin-bottom:16px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .kpis div{background:var(--soft);border-radius:8px;padding:10px 12px}
 .kpis b{display:block;font:700 22px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpis div{padding:8px 10px}.kpis b{font-size:19px}.kpis span{font-size:12px}}
 .kpis span{font-size:13px;color:var(--muted)}
 .tuex{margin:12px 0;font-size:13px}.tuex p{margin:4px 0}.tuex code{font-size:12px}
 #tuCopy{margin-top:4px}
@@ -209,7 +221,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
  #p-viaggio .optsec{grid-row:3}
  #p-viaggio:not(.res) #tmap{display:none}
 }
-@media(prefers-reduced-motion:reduce){.status.load .dot{animation:none}.info summary::before{transition:none}.switch input,.switch input::after{transition:none}}
+@media(prefers-reduced-motion:reduce){.status.load .dot{animation:none}details.panel>summary::before{transition:none}.info summary::before{transition:none}.switch input,.switch input::after{transition:none}}
 </style>
 </head>
 <body>
@@ -306,8 +318,8 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
   <section id="dati" aria-labelledby="h-dati">
   <h2 class="stitle" id="h-dati" tabindex="-1">Raccolta dati</h2>
   <p class="muted">Le posizioni lette dal feed si accumulano finché la pagina resta aperta, qualunque sia la scheda visibile, e si perdono alla chiusura: per conservarle usa l'esportazione in CSV. I mezzi sono identificati dalla matricola (<code>vehicle.label</code>), perché nel feed TEP <code>vehicle.id</code> viene riassegnato a ogni lettura.</p>
-  <div class="card">
-   <h3 class="ch">Stato del feed</h3>
+  <details class="card panel" data-k="stato" open>
+   <summary><h3 class="ch">Stato del feed</h3><span class="psum" id="ps-stato"></span></summary>
    <div class="kpis">
     <div><b id="kReads">0</b><span>letture del feed</span></div>
     <div><b id="kVeh">—</b><span>mezzi nell'ultima lettura</span></div>
@@ -317,9 +329,9 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
     <div><b id="kSpeed">—</b><span>mezzi con il campo speed compilato</span></div>
     <div><b id="kSamples">0</b><span>posizioni distinte raccolte</span></div>
    </div>
-  </div>
-  <div class="card" id="tuCard">
-   <h3 class="ch">Ritardi in tempo reale (trip_updates.pb)</h3>
+  </details>
+  <details class="card panel" data-k="tu" id="tuCard">
+   <summary><h3 class="ch">Ritardi in tempo reale (trip_updates.pb)</h3><span class="psum" id="ps-tu"></span></summary>
    <p class="muted">Per agganciare i ritardi alle corse proposte nella scheda Viaggio serve il <code>trip_id</code> delle corse dell'orario (<code>trips.txt</code>); per il dettaglio dei mezzi basta la matricola. Valori dell'ultima lettura.</p>
    <div class="kpis">
     <div><b id="tuN">—</b><span>corse con aggiornamenti</span></div>
@@ -332,9 +344,9 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
    <div id="tuEx" class="tuex"></div>
    <button id="tuCopy" class="btn" type="button">Copia il riepilogo</button>
    <p id="tuCopied" class="muted" role="status"></p>
-  </div>
-  <div class="card">
-   <h3 class="ch">Impostazioni ed esportazione</h3>
+  </details>
+  <details class="card panel" data-k="imp">
+   <summary><h3 class="ch">Impostazioni ed esportazione</h3><span class="psum" id="ps-imp"></span></summary>
    <div class="form">
     <label>Aggiornamento
      <select id="every"><option value="10">ogni 10 secondi</option><option value="15">ogni 15 secondi</option><option value="30">ogni 30 secondi</option><option value="60">ogni minuto</option></select>
@@ -343,9 +355,9 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
     <button id="export" class="btn" type="button">Esporta le posizioni (CSV)</button>
    </div>
    <p id="logInfo" class="muted"></p>
-  </div>
-  <div class="card">
-   <h3 class="ch">Mezzi osservati</h3>
+  </details>
+  <details class="card panel" data-k="mezzi">
+   <summary><h3 class="ch">Mezzi osservati</h3><span class="psum" id="ps-mezzi"></span></summary>
    <p class="muted">v feed è il campo <code>position.speed</code> pubblicato da TEP, v GPS la velocità media fra le ultime due posizioni distinte.</p>
    <div class="scroll">
     <table>
@@ -353,12 +365,13 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
      <tbody id="rows"><tr><td colspan="8" class="muted">Nessun dato ancora.</td></tr></tbody>
     </table>
    </div>
-  </div>
+  </details>
   </section>
   <section id="profilo" aria-labelledby="h-profilo">
   <h2 class="stitle" id="h-profilo" tabindex="-1">Profilo ideale fra due fermate</h2>
-  <p class="muted">Il bus parte da fermo, accelera con accelerazione costante <i>a</i>, procede a velocità costante <i>v</i> e frena con la stessa decelerazione fino a fermarsi. Dati la distanza <i>d</i> e il tempo di marcia <i>T</i>, la velocità di crociera più bassa che rispetta il tempo è v = (aT − √(a²T² − 4ad)) / 2.</p>
-  <div class="card">
+  <details class="card panel" data-k="calc">
+   <summary><h3 class="ch">Calcolatore del profilo</h3><span class="psum" id="ps-calc"></span></summary>
+   <p class="muted">Il bus parte da fermo, accelera con accelerazione costante <i>a</i>, procede a velocità costante <i>v</i> e frena con la stessa decelerazione fino a fermarsi. Dati la distanza <i>d</i> e il tempo di marcia <i>T</i>, la velocità di crociera più bassa che rispetta il tempo è v = (aT − √(a²T² − 4ad)) / 2.</p>
    <div class="form">
     <label>Distanza d (m)<input id="cd" type="number" inputmode="decimal" value="400" min="1"></label>
     <label>Tempo di marcia T (s)<input id="cT" type="number" inputmode="decimal" value="60" min="1"></label>
@@ -366,7 +379,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
     <label>Velocità di picco osservata (km/h, facoltativa)<input id="cp" type="number" inputmode="decimal" value="45" min="0"></label>
    </div>
    <div id="calcOut" aria-live="polite"></div>
-  </div>
+  </details>
   </section>
   <p class="muted credits">Dati: TEP S.p.A., feed GTFS e GTFS-Realtime pubblicati su temporeale.cl.tep.pr.it. Mappa © contributori OpenStreetMap. Progetto indipendente, non affiliato a TEP.</p>
  </div>
@@ -386,7 +399,12 @@ function show(name,focusSub){
   for(const t of TABS){const on=t===name,b=$('tab-'+t);b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;$('p-'+t).hidden=!on}
   try{history.replaceState(null,'','#'+(sub||name))}catch(e){}
   window.dispatchEvent(new CustomEvent('tabchange',{detail:name}));
-  if(sub){const h=$('h-'+sub);h.scrollIntoView({block:'start'});if(focusSub)h.focus({preventScroll:true})}}
+  if(sub){const pn=document.querySelector('#'+sub+' details.panel');if(pn&&!pn.open)pn.open=true;
+    const h=$('h-'+sub);h.scrollIntoView({block:'start'});if(focusSub)h.focus({preventScroll:true})}}
+/* pannelli di Strumenti: si ricorda quali sono aperti */
+for(const d of document.querySelectorAll('details.panel')){
+  try{const v=localStorage.getItem('tep.panel.'+d.dataset.k);if(v!=null)d.open=v==='1'}catch(e){}
+  d.addEventListener('toggle',()=>{try{localStorage.setItem('tep.panel.'+d.dataset.k,d.open?'1':'0')}catch(e){}})}
 document.querySelector('.tablist').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)show(b.dataset.tab)});
 document.querySelector('.tablist').addEventListener('keydown',e=>{
   const cur=TABS.findIndex(t=>$('tab-'+t).getAttribute('aria-selected')==='true');let nx;
@@ -785,6 +803,10 @@ function renderData(){
     return `<tr><td>${esc(o.id)}</td><td>${esc(route(p.route).short)}</td><td>${esc(st?.name||p.stop||'—')}</td><td class="n">${o.n}</td><td class="n">${esc(fmtS(o.dt))}</td><td class="n">${esc(kmh(p.sf))}</td><td class="n">${esc(kmh(p.so))}</td><td class="n">${esc(ago(t-p.t))}</td></tr>`}).join('')
     :'<tr><td colspan="8" class="muted">Nessun dato ancora.</td></tr>';
   $('logInfo').textContent=n?`${n} posizioni registrate per ${HIST.size} mezzi da quando la pagina è aperta.`:'';
+  /* riepiloghi visibili a pannello chiuso */
+  $('ps-stato').textContent=reads?`${lastCount} mezzi · dati di ${fmtS(t-feedTs)} fa`:'';
+  $('ps-imp').textContent=`ogni ${every} s · ${n} posizioni registrate`;
+  $('ps-mezzi').textContent=HIST.size?`${HIST.size} mezzi`:'';
   renderTU()}
 /* verifica di trip_updates.pb: quante corse hanno trip_id e matricola, e se corrispondono a orari e posizioni */
 let TUSUM='';
@@ -797,6 +819,7 @@ function renderTU(){
   const withLab=us.filter(u=>u.vehicle?.label),labMatch=withLab.filter(u=>V.has(u.vehicle.label));
   const stu=us.flatMap(u=>u.stu||[]),withDelay=stu.filter(s=>(s.arrival?.delay??s.departure?.delay)!=null);
   const ds=withDelay.map(s=>s.arrival?.delay??s.departure?.delay);
+  $('ps-tu').textContent=`${us.length} corse · ${withTrip.length} con trip_id · ${withDelay.length} ritardi`;
   $('tuN').textContent=us.length;$('tuTrip').textContent=pct(withTrip.length,us.length);$('tuMatch').textContent=withTrip.length?pct(match.length,withTrip.length):'—';
   $('tuLabel').textContent=pct(withLab.length,us.length);$('tuLabelMatch').textContent=withLab.length?pct(labMatch.length,withLab.length):'—';
   $('tuStu').textContent=stu.length?`${stu.length} · ${pct(withDelay.length,stu.length)}`:'0';
