@@ -33,6 +33,9 @@ export async function startServer() {
       'trip_updates.pb': tripFeed(ts, [
         { label: '5110', stops: ['S1', 'S2', 'S3'].map((s, i) => ({ seq: i + 1, stop: s, delay: 150, time: t0 + 120 + i * 240 + 150 })) },
         { label: '1753', stops: ['S2', 'S3'].map((s, i) => ({ seq: i + 1, stop: s, delay: -75, time: t0 + 300 + i * 240 - 75 })) },
+        // corse con trip_id, per la verifica in Strumenti: una presente negli orari (linea 21) e una sconosciuta
+        { trip: 'T21_2_5', label: '9001', stops: [{ seq: 1, stop: 'S2', delay: 60, time: t0 + 3000 }] },
+        { trip: 'XYZ-123', label: '9002', stops: [{ seq: 1, stop: 'S4', delay: 0, time: t0 + 3300 }] },
       ]),
       'service_alerts.pb': Buffer.alloc(0),
       'gtfs.zip': gtfs,

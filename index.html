@@ -117,6 +117,8 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .kpis div{background:var(--soft);border-radius:8px;padding:10px 12px}
 .kpis b{display:block;font:700 22px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
 .kpis span{font-size:13px;color:var(--muted)}
+.tuex{margin:12px 0;font-size:13px}.tuex p{margin:4px 0}.tuex code{font-size:12px}
+#tuCopy{margin-top:4px}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
 .form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .form label input,.form label select{color:var(--ink)}
@@ -314,6 +316,21 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
     <div><b id="kSpeed">—</b><span>mezzi con il campo speed compilato</span></div>
     <div><b id="kSamples">0</b><span>posizioni distinte raccolte</span></div>
    </div>
+  </div>
+  <div class="card" id="tuCard">
+   <h3 class="ch">Ritardi in tempo reale (trip_updates.pb)</h3>
+   <p class="muted">Per agganciare i ritardi alle corse proposte nella scheda Viaggio serve il <code>trip_id</code> delle corse dell'orario (<code>trips.txt</code>); per il dettaglio dei mezzi basta la matricola. Valori dell'ultima lettura.</p>
+   <div class="kpis">
+    <div><b id="tuN">—</b><span>corse con aggiornamenti</span></div>
+    <div><b id="tuTrip">—</b><span>con <code>trip_id</code></span></div>
+    <div><b id="tuMatch">—</b><span>con <code>trip_id</code> presente negli orari</span></div>
+    <div><b id="tuLabel">—</b><span>con matricola (<code>vehicle.label</code>)</span></div>
+    <div><b id="tuLabelMatch">—</b><span>con matricola presente fra le posizioni</span></div>
+    <div><b id="tuStu">—</b><span>aggiornamenti per fermata, di cui con ritardo</span></div>
+   </div>
+   <div id="tuEx" class="tuex"></div>
+   <button id="tuCopy" class="btn" type="button">Copia il riepilogo</button>
+   <p id="tuCopied" class="muted" role="status"></p>
   </div>
   <div class="card">
    <h3 class="ch">Impostazioni ed esportazione</h3>
@@ -550,9 +567,9 @@ async function get(n){const r=await fetch(url(n,true),{cache:'no-store'});if(!r.
 async function poll(){
   clearTimeout(timer);
   try{
-    const [a,b]=await Promise.all([get('vehicle_positions.pb'),get('trip_updates.pb').catch(()=>null)]);
+    const [a,b]=await Promise.all([get('vehicle_positions.pb'),get('trip_updates.pb').catch(e=>{tuErr=e.message;return null})]);
     applyVP(TEP.decodeFeed(a));
-    if(b)applyTU(TEP.decodeFeed(b));
+    if(b){tuErr=null;applyTU(TEP.decodeFeed(b))}
     lastOk=Date.now();lastErr=null;errCount=0;
     showMsg(staticErr?'Gli orari non sono disponibili, quindi i bus compaiono solo con il numero di linea e senza fermate.<details><summary>Dettagli tecnici</summary>'+esc(staticErr.message)+'</details>':'');
     render();
@@ -601,8 +618,9 @@ function applyVP(feed){
   lastCount=cnt;lastSpeed=spd;
   for(const [id,v] of V)if(!seen.has(id)){if(v.marker)busLayer.removeLayer(v.marker);V.delete(id);if(selVeh===id)selVeh=null}}
 
+let LASTTU=null,tuErr=null;
 function applyTU(feed){
-  TUt.clear();TUv.clear();
+  LASTTU=feed;TUt.clear();TUv.clear();
   for(const en of feed.entity||[]){const u=en.tripUpdate;if(!u)continue;
     if(u.trip?.tripId)TUt.set(u.trip.tripId,u);
     const k=u.vehicle?.label||u.vehicle?.id;if(k)TUv.set(k,u)}}
@@ -765,7 +783,37 @@ function renderData(){
   $('rows').innerHTML=rows.length?rows.map(o=>{const p=o.L0,st=ST.stops.get(p.stop);
     return `<tr><td>${esc(o.id)}</td><td>${esc(route(p.route).short)}</td><td>${esc(st?.name||p.stop||'—')}</td><td class="n">${o.n}</td><td class="n">${esc(fmtS(o.dt))}</td><td class="n">${esc(kmh(p.sf))}</td><td class="n">${esc(kmh(p.so))}</td><td class="n">${esc(ago(t-p.t))}</td></tr>`}).join('')
     :'<tr><td colspan="8" class="muted">Nessun dato ancora.</td></tr>';
-  $('logInfo').textContent=n?`${n} posizioni registrate per ${HIST.size} mezzi da quando la pagina è aperta.`:''}
+  $('logInfo').textContent=n?`${n} posizioni registrate per ${HIST.size} mezzi da quando la pagina è aperta.`:'';
+  renderTU()}
+/* verifica di trip_updates.pb: quante corse hanno trip_id e matricola, e se corrispondono a orari e posizioni */
+let TUSUM='';
+function renderTU(){
+  const pct=(a,b)=>b?`${a} (${Math.round(100*a/b)}%)`:'—';
+  if(!LASTTU){for(const id of ['tuN','tuTrip','tuMatch','tuLabel','tuLabelMatch','tuStu'])$(id).textContent='—';
+    $('tuEx').textContent=tuErr?'Lettura di trip_updates.pb non riuscita: '+tuErr:'In attesa della prima lettura.';TUSUM='';return}
+  const us=(LASTTU.entity||[]).map(e=>e.tripUpdate).filter(Boolean);
+  const withTrip=us.filter(u=>u.trip?.tripId),match=withTrip.filter(u=>ST.trips.has(u.trip.tripId));
+  const withLab=us.filter(u=>u.vehicle?.label),labMatch=withLab.filter(u=>V.has(u.vehicle.label));
+  const stu=us.flatMap(u=>u.stu||[]),withDelay=stu.filter(s=>(s.arrival?.delay??s.departure?.delay)!=null);
+  const ds=withDelay.map(s=>s.arrival?.delay??s.departure?.delay);
+  $('tuN').textContent=us.length;$('tuTrip').textContent=pct(withTrip.length,us.length);$('tuMatch').textContent=withTrip.length?pct(match.length,withTrip.length):'—';
+  $('tuLabel').textContent=pct(withLab.length,us.length);$('tuLabelMatch').textContent=withLab.length?pct(labMatch.length,withLab.length):'—';
+  $('tuStu').textContent=stu.length?`${stu.length} · ${pct(withDelay.length,stu.length)}`:'0';
+  const ex=(a,k=3)=>a.slice(0,k).map(x=>`<code>${esc(x)}</code>`).join(', ')||'—';
+  const feedIds=withTrip.map(u=>u.trip.tripId),miss=feedIds.filter(id=>!ST.trips.has(id)),staticIds=[...ST.trips.keys()];
+  const routeOnly=us.filter(u=>!u.trip?.tripId&&u.trip?.routeId).length;
+  $('tuEx').innerHTML=`<p>Esempi di <code>trip_id</code> nel feed: ${ex(feedIds)}${miss.length?`; non trovati negli orari: ${ex(miss)}`:''}</p>
+   <p>Esempi di <code>trip_id</code> negli orari: ${ex(staticIds)}</p>
+   ${routeOnly?`<p>Corse con la sola linea (<code>route_id</code>) e senza <code>trip_id</code>: ${routeOnly}</p>`:''}
+   ${ds.length?`<p>Ritardo mediano ${Math.round(median(ds))} s, da ${Math.min(...ds)} a ${Math.max(...ds)} s.</p>`:''}`;
+  TUSUM=[`trip_updates.pb, lettura del ${new Date((LASTTU.header?.timestamp||now())*1000).toLocaleString('it-IT')}`,
+    `corse con aggiornamenti: ${us.length}`,`con trip_id: ${pct(withTrip.length,us.length)}`,`trip_id presenti negli orari: ${withTrip.length?pct(match.length,withTrip.length):'—'}`,
+    `con matricola: ${pct(withLab.length,us.length)}`,`matricole presenti fra le posizioni: ${withLab.length?pct(labMatch.length,withLab.length):'—'}`,
+    `aggiornamenti per fermata: ${stu.length}, con ritardo: ${pct(withDelay.length,stu.length)}`,`corse con sola route_id: ${routeOnly}`,
+    `esempi trip_id feed: ${feedIds.slice(0,3).join(', ')||'—'}`,`esempi trip_id non trovati: ${miss.slice(0,3).join(', ')||'—'}`,`esempi trip_id orari: ${staticIds.slice(0,3).join(', ')||'—'}`].join('\n')}
+$('tuCopy').addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(TUSUM);$('tuCopied').textContent='Riepilogo copiato.'}
+  catch(e){$('tuCopied').textContent='Copia non riuscita: seleziona il testo dei riquadri a mano.'}});
 
 function drawShapes(ids,color){for(const id of ids){const pts=ST.shapes.get(id);if(pts&&pts.length>1)L.polyline(pts,{color,weight:5,opacity:.55,interactive:false}).addTo(shapeLayer)}}
 function drawTrail(){

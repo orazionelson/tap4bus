@@ -174,6 +174,17 @@ test('viaggio: sulla mappa solo i mezzi nel senso giusto prima della fermata di 
   assert.match(tips[0], /Linea 7 verso Ospedale .* mezzo 5110/, '4404 va verso Stazione e non compare');
 });
 
+test('strumenti: verifica di trip_updates.pb', async t => {
+  const { p } = await open(t, { hash: '#dati' });
+  await p.waitForFunction(() => document.getElementById('tuN').textContent === '4', null, { timeout: 10000 });
+  const k = async id => (await p.textContent('#' + id)).trim();
+  assert.equal(await k('tuTrip'), '2 (50%)');
+  assert.equal(await k('tuMatch'), '1 (50%)');
+  assert.equal(await k('tuLabel'), '4 (100%)');
+  assert.equal(await k('tuLabelMatch'), '2 (50%)');
+  assert.match(await p.textContent('#tuEx'), /non trovati negli orari: XYZ-123/);
+});
+
 test('telefono: inquadrature con mappe visibili e pannello del dettaglio', async t => {
   const { p } = await open(t, { width: 390, height: 844, hash: '#viaggio' });
   await p.waitForTimeout(500);
