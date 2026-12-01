@@ -1,0 +1,6 @@
+/* Regole di leaflet.css 1.9.4 che influiscono sugli indicatori: in particolare z-index:200 sugli svg
+   del pannello della mappa, che in passato copriva il numero di linea. */
+.leaflet-pane,.leaflet-marker-icon,.leaflet-pane > svg{position:absolute;left:0;top:0}
+.leaflet-marker-icon{display:block}
+.leaflet-map-pane canvas{z-index:100}
+.leaflet-map-pane svg{z-index:200}

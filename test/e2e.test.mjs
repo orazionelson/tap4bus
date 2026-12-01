@@ -1,0 +1,191 @@
+// Test end-to-end di index.html in Chromium con Playwright, su feed e orari sintetici serviti da lib/server.mjs.
+// Leaflet, font, Nominatim e Photon sono sostituiti: le prove non dipendono dalla rete.
+// Esecuzione: node --test test/e2e.test.mjs   (variabili facoltative: CHROME_PATH, PLAYWRIGHT_MODULE)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startServer } from './lib/server.mjs';
+import { romeSeconds } from './lib/gtfs.mjs';
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const here = path.dirname(fileURLToPath(import.meta.url));
+const STUB = fs.readFileSync(path.join(here, 'lib', 'leaflet-stub.js'), 'utf8');
+const CSS = fs.readFileSync(path.join(here, 'lib', 'leaflet-sub.css'), 'utf8');
+
+let server, browser;
+test.before(async () => {
+  server = await startServer();
+  browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+});
+test.after(async () => { await browser?.close(); await server?.close() });
+
+const PHOTON = { features: [
+  { geometry: { coordinates: [10.3285, 44.8086] }, properties: { osm_key: 'highway', street: 'Via Nello Brambilla', city: 'Parma', district: 'Santa Margherita' } },
+  { geometry: { coordinates: [10.3290, 44.8090] }, properties: { osm_key: 'place', street: 'Via Nello Brambilla', housenumber: '12', city: 'Parma' } },
+] };
+
+/** apre la pagina in un contesto nuovo; restituisce la pagina, gli errori JS e le chiamate a Photon e Nominatim */
+async function open(t, { width = 1280, height = 800, hash = '', step = 0 } = {}) {
+  server.setStep(step);
+  const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'Europe/Rome', locale: 'it-IT' });
+  t.after(() => ctx.close());
+  // localStorage vuoto all'apertura della scheda, conservato nei ricaricamenti; lettura del feed ogni 2 s
+  await ctx.addInitScript(() => { if (!sessionStorage.getItem('t')) { localStorage.clear(); localStorage.setItem('tep.every', '2'); sessionStorage.setItem('t', '1') } });
+  await ctx.route('https://unpkg.com/**', r => r.fulfill(r.request().url().endsWith('.js') ? { contentType: 'text/javascript', body: STUB } : { contentType: 'text/css', body: CSS }));
+  await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+  const calls = { photon: [], nominatim: [] };
+  await ctx.route('https://photon.komoot.io/**', r => { calls.photon.push(new URL(r.request().url()).searchParams.get('q')); r.fulfill({ contentType: 'application/json', body: JSON.stringify(PHOTON) }) });
+  await ctx.route('https://nominatim.openstreetmap.org/**', r => { calls.nominatim.push(new URL(r.request().url()).searchParams.get('q')); r.fulfill({ contentType: 'application/json', body: '[]' }) });
+  const p = await ctx.newPage(), errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  t.after(() => assert.deepEqual(errors, [], 'errori JavaScript nella pagina'));
+  await p.goto(server.url + hash);
+  await p.waitForSelector('#vehicles li button', { state: 'attached' });
+  return { p, calls };
+}
+const texts = (p, sel) => p.$$eval(sel, n => n.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+const focused = p => p.evaluate(() => document.activeElement.id || document.activeElement.dataset.v || document.activeElement.tagName);
+const hhmm = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m };
+/** attende la seconda lettura e la rete degli orari, da cui dipende la direzione dedotta */
+const toStep1 = async p => {
+  server.setStep(1);
+  await p.waitForFunction(() => /verso Ospedale/.test(document.querySelector('[data-v="5110"]')?.textContent || '') &&
+    /verso Stazione/.test(document.querySelector('[data-v="4404"]')?.textContent || ''), null, { timeout: 20000 });
+};
+
+test('mappa: direzione dedotta, numero di linea sopra la goccia, chip accessibili', async t => {
+  const { p } = await open(t);
+  assert.match(await p.getAttribute('#lines [data-r="7"]', 'aria-label'), /^Linea 7, Ospedale - Stazione, via centro, \d+ mezzi in servizio$/);
+  await toStep1(p);
+  assert.match((await texts(p, '[data-v="1586"] .t'))[0], /Ospedale - Stazione/, 'fermata comune ai due sensi e nessun dato precedente utile: niente direzione');
+  const top = await p.evaluate(() => { const b = document.querySelector('#map .m b').getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2).tagName });
+  assert.equal(top, 'B', 'il numero di linea deve stare sopra la goccia');
+  const rot = await p.$eval('#map .m:has(b) svg', s => s.getAttribute('style') || '');
+  assert.match(rot, /rotate/, 'la goccia ha una direzione');
+});
+
+test('dettaglio del mezzo: testi, focus ed Esc', async t => {
+  const { p } = await open(t, { step: 1 });
+  await p.click('[data-v="1753"]');
+  assert.equal(await focused(p), 'dTitle');
+  const d = (await texts(p, '#detail'))[0];
+  assert.match(d, /Vicino alla fermata Barriera Repubblica/, 'senza current_status');
+  assert.match(d, /1 min in anticipo/);
+  assert.doesNotMatch(d, /km\/h/, 'niente velocità nelle viste per i passeggeri');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.$eval('#detail', e => e.hidden), true);
+  assert.equal(await focused(p), '1753', 'il focus torna alla voce dell\'elenco');
+  await p.click('[data-v="5110"]');
+  assert.match((await texts(p, '#detail'))[0], /Diretto a .*3 min di ritardo/);
+});
+
+test('schede: tastiera e indirizzi delle versioni precedenti', async t => {
+  const { p } = await open(t);
+  assert.deepEqual(await p.$$eval('.tab', n => n.map(x => x.tabIndex)), [0, -1, -1]);
+  await p.focus('#tab-mappa');
+  for (const [k, id] of [['End', 'tab-strumenti'], ['Home', 'tab-mappa'], ['ArrowRight', 'tab-viaggio'], ['ArrowLeft', 'tab-mappa']]) {
+    await p.keyboard.press(k); assert.equal(await focused(p), id, k);
+  }
+  await p.goto(server.url + '#profilo'); await p.waitForTimeout(200);
+  assert.equal(await p.$eval('#p-strumenti', e => e.hidden), false);
+  assert.equal(await p.evaluate(() => location.hash), '#profilo');
+});
+
+test('più linee: limite di 3, scelta salvata, ritorno a una linea', async t => {
+  const { p } = await open(t);
+  await p.click('#multi');
+  await p.click('#offToggle');
+  for (const r of ['7', '21', '9']) await p.click(`#lines [data-r="${r}"]`);
+  await p.click('#lines [data-r="13"]', { force: true });
+  assert.match(await p.textContent('#lineNote'), /al massimo 3 linee/);
+  assert.equal(await p.getAttribute('#lines [data-r="13"]', 'aria-disabled'), 'true');
+  await p.reload(); await p.waitForSelector('#vehicles li button');
+  assert.equal(await p.isChecked('#multi'), true);
+  assert.deepEqual((await p.$$eval('#lines [aria-pressed=true]', n => n.map(x => x.dataset.r))).sort(), ['21', '7', '9']);
+  await p.click('#multi');
+  assert.deepEqual(await p.$$eval('#lines [aria-pressed=true]', n => n.map(x => x.dataset.r)), ['9'], 'resta l\'ultima aggiunta');
+  await p.click('#lines .chip.all');
+  assert.equal(await p.getAttribute('#lines .chip.all', 'aria-pressed'), 'true');
+});
+
+test('elenchi ridotti: mezzi oltre i primi 8 e linee senza mezzi', async t => {
+  const { p } = await open(t);
+  assert.equal((await p.$$('#vehicles li')).length, 8);
+  assert.equal(await p.textContent('#vMore'), 'Mostra tutti i 16 mezzi');
+  await p.click('#vMore');
+  assert.equal((await p.$$('#vehicles li')).length, 16);
+  assert.equal(await p.getAttribute('#vMore', 'aria-expanded'), 'true');
+  assert.deepEqual(await p.$$eval('#lines [data-r]', n => n.map(x => x.dataset.r)), ['', '7', '21'], 'solo linee con mezzi');
+  assert.match(await p.textContent('#offToggle'), /Altre 2 linee senza mezzi/);
+  await p.fill('#q', 'Vigheffio');
+  assert.deepEqual(await p.$$eval('#lines [data-r]', n => n.map(x => x.dataset.r)), ['13'], 'la ricerca trova anche le linee senza mezzi');
+});
+
+test('viaggio: errore sul campo, fermate senza Nominatim, arrivo entro', async t => {
+  const { p, calls } = await open(t, { hash: '#viaggio' });
+  await p.fill('#from', 'Barriera Repubblica'); await p.click('#go');
+  assert.equal(await p.getAttribute('#to', 'aria-invalid'), 'true');
+  assert.match(await p.textContent('#toErr'), /dove vuoi arrivare/);
+  assert.equal(await focused(p), 'to');
+  await p.fill('#to', 'Ospedale Maggiore'); await p.keyboard.press('Escape'); await p.click('#go');
+  await p.waitForFunction(() => /soluzion/.test(document.getElementById('tripMsg').textContent), null, { timeout: 20000 });
+  assert.deepEqual(calls.nominatim, [], 'i nomi delle fermate si risolvono con gli orari caricati');
+  assert.match(await p.textContent('#tripMsg'), /orari di tabella/);
+  // arrivo entro un orario: partenze utili dalla più tardiva, tutte in tempo
+  const target = Math.floor(romeSeconds() / 60) + 40, hh = `${String(Math.floor(target / 60) % 24).padStart(2, '0')}:${String(target % 60).padStart(2, '0')}`;
+  await p.click('text=Più tardi'); await p.selectOption('#tMode', 'arr'); await p.fill('#tTime', hh); await p.click('#go');
+  await p.waitForFunction(h => document.getElementById('tripMsg').textContent.includes('Arrivo entro le ' + h), hh);
+  const opts = (await texts(p, '.opt .ohead')).filter(x => !/a piedi/i.test(x)).map(x => x.match(/(\d\d:\d\d) → (\d\d:\d\d)/).slice(1).map(hhmm));
+  assert.ok(opts.length >= 2, 'più partenze utili');
+  for (const [, arr] of opts) assert.ok(arr <= target % 1440);
+  for (let i = 1; i < opts.length; i++) assert.ok(opts[i - 1][0] >= opts[i][0], 'ordinate dalla partenza più tardiva');
+  await p.click('#swap');
+  assert.equal(await p.inputValue('#from'), 'Ospedale Maggiore');
+});
+
+test('viaggio: completamento automatico con Photon', async t => {
+  const { p, calls } = await open(t, { hash: '#viaggio' });
+  await p.click('#from'); await p.keyboard.type('Via bram', { delay: 30 });
+  await p.waitForSelector('#fromList li:nth-child(2)');
+  assert.deepEqual(calls.photon, ['Via bram'], 'una sola richiesta dopo la pausa di digitazione');
+  assert.equal(await p.getAttribute('#from', 'aria-expanded'), 'true');
+  await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown');
+  assert.equal(await p.getAttribute('#from', 'aria-activedescendant'), 'fromOpt1');
+  await p.keyboard.press('Enter');
+  assert.equal(await p.inputValue('#from'), 'Via Nello Brambilla 12');
+  assert.equal(await p.$eval('#fromList', e => e.hidden), true);
+  await p.fill('#to', ''); await p.click('#to'); await p.keyboard.type('Barr', { delay: 30 });
+  await p.waitForSelector('#toList li');
+  assert.match((await texts(p, '#toList li'))[0], /Fermata\s*Barriera Repubblica/);
+});
+
+test('viaggio: sulla mappa solo i mezzi nel senso giusto prima della fermata di salita', async t => {
+  const { p } = await open(t);
+  await toStep1(p);
+  await p.click('#tab-viaggio');
+  await p.fill('#from', 'Barriera Repubblica'); await p.fill('#to', 'Ospedale Maggiore'); await p.keyboard.press('Escape');
+  await p.click('#go');
+  await p.waitForFunction(() => /soluzion/.test(document.getElementById('tripMsg').textContent), null, { timeout: 20000 });
+  await p.waitForTimeout(300);
+  const tips = await p.$$eval('#tmap .m', n => n.map(x => x.dataset.tip));
+  assert.equal(tips.length, 1, tips.join(' | '));
+  assert.match(tips[0], /Linea 7 verso Ospedale .* mezzo 5110/, '4404 va verso Stazione e non compare');
+});
+
+test('telefono: inquadrature con mappe visibili e pannello del dettaglio', async t => {
+  const { p } = await open(t, { width: 390, height: 844, hash: '#viaggio' });
+  await p.waitForTimeout(500);
+  assert.ok(!(await p.evaluate(() => window.__fit || [])).some(x => /:0x0$/.test(x)), 'nessuna inquadratura su una mappa nascosta');
+  await p.fill('#from', 'Barriera Repubblica'); await p.fill('#to', 'Ospedale Maggiore'); await p.keyboard.press('Escape'); await p.click('#go');
+  await p.waitForFunction(() => /soluzion/.test(document.getElementById('tripMsg').textContent), null, { timeout: 20000 });
+  assert.match((await p.evaluate(() => window.__fit)).at(-1), /^tmap:390x\d{3}$/);
+  await p.click('#tab-mappa'); await p.waitForTimeout(200);
+  assert.match((await p.evaluate(() => window.__fit)).at(-1), /^map:390x\d{3}$/);
+  assert.equal(await p.$eval('.tabs', e => e.scrollWidth <= e.clientWidth), true, 'le schede entrano in 390 px');
+  await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await p.click('#vehicles li:nth-child(3) button'); await p.waitForTimeout(600);
+  assert.equal(await p.evaluate(() => scrollY), 0, 'si torna in cima per vedere mappa e pannello');
+  assert.equal(await p.$eval('#detail', e => getComputedStyle(e).position), 'fixed');
+});

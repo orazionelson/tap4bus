@@ -1,0 +1,14 @@
+{
+  "name": "tap4bus-test",
+  "private": true,
+  "type": "module",
+  "description": "Test unitari ed end-to-end di Tap4Bus",
+  "scripts": {
+    "test": "node --test unit.test.mjs",
+    "test:e2e": "node --test e2e.test.mjs",
+    "test:all": "node --test unit.test.mjs e2e.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}
