@@ -128,6 +128,13 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 /* scheda Il mio viaggio */
 #tmap{height:100%;background:#dfe5e8}
 .fl{margin-top:12px}.fl>label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.fl{position:relative}
+.ac{list-style:none;margin:4px 0 0;padding:4px 0;position:absolute;left:0;right:0;z-index:1500;max-height:min(320px,50vh);overflow-y:auto;background:var(--bg);border:1px solid var(--edge);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.ac li{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:baseline;padding:9px 12px;min-height:44px;cursor:pointer}
+.ac li[aria-selected=true],.ac li:hover{background:var(--soft)}
+.ack{grid-row:span 2;font-size:11px;font-weight:600;color:var(--muted);min-width:58px}
+.acl{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acd{grid-column:2;font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .alt{margin-top:6px;font-size:13px;color:var(--muted)}.alt select{margin-top:4px;font-size:14px;min-height:40px}
 .seg{display:flex;margin-top:14px;border:1px solid var(--edge);border-radius:8px;overflow:hidden}
 .seg label{flex:1;position:relative}.seg input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px;min-height:0;padding:0;border:0}
@@ -235,14 +242,15 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
   <form id="tripForm" class="block" novalidate>
    <h2>Il mio viaggio</h2>
    <div class="fl"><label for="from">Da</label>
-    <div class="row"><input id="from" type="text" list="stopList" placeholder="Indirizzo, luogo o fermata" autocomplete="off" aria-describedby="fromErr"><button id="fromMe" class="btn" type="button" aria-pressed="false">La mia posizione</button></div>
+    <div class="row"><input id="from" type="text" placeholder="Indirizzo, luogo o fermata" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fromList" aria-describedby="fromErr"><button id="fromMe" class="btn" type="button" aria-pressed="false">La mia posizione</button></div>
+    <ul id="fromList" class="ac" role="listbox" aria-label="Suggerimenti per la partenza" hidden></ul>
     <p id="fromErr" class="ferr" hidden></p>
     <div id="fromAlt" class="alt" hidden></div></div>
    <div class="fl"><label for="to">A</label>
-    <div class="row"><input id="to" type="text" list="stopList" placeholder="Indirizzo, luogo o fermata" autocomplete="off" aria-describedby="toErr"><button id="swap" class="btn swap" type="button" aria-label="Inverti partenza e arrivo" title="Inverti partenza e arrivo"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 4v14M7 4 3 8M7 4l4 4M17 20V6M17 20l-4-4M17 20l4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <div class="row"><input id="to" type="text" placeholder="Indirizzo, luogo o fermata" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="toList" aria-describedby="toErr"><button id="swap" class="btn swap" type="button" aria-label="Inverti partenza e arrivo" title="Inverti partenza e arrivo"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 4v14M7 4 3 8M7 4l4 4M17 20V6M17 20l-4-4M17 20l4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <ul id="toList" class="ac" role="listbox" aria-label="Suggerimenti per l'arrivo" hidden></ul>
     <p id="toErr" class="ferr" hidden></p>
     <div id="toAlt" class="alt" hidden></div></div>
-   <datalist id="stopList"></datalist>
    <div class="seg" role="radiogroup" aria-label="Quando parti">
     <label><input type="radio" name="when" value="ora" checked><span>Adesso</span></label>
     <label><input type="radio" name="when" value="prog"><span>Più tardi</span></label>
@@ -256,7 +264,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
    <p id="tripMsg" class="muted" role="status" hidden></p>
   </form>
   <section class="block optsec" aria-label="Soluzioni"><ul id="opts" class="opts"></ul>
-   <p class="muted">Percorsi con al massimo 2 cambi e fino a 600 m a piedi per raggiungere le fermate o cambiare fermata. Indirizzi cercati su OpenStreetMap (Nominatim) nella provincia di Parma.</p></section>
+   <p class="muted">Percorsi con al massimo 2 cambi e fino a 600 m a piedi per raggiungere le fermate o cambiare fermata. Indirizzi suggeriti da Photon (Komoot) e cercati con Nominatim nella provincia di Parma, su dati © contributori OpenStreetMap.</p></section>
  </aside>
  <main id="tmap" aria-label="Mappa del viaggio"></main>
 </div>
@@ -458,7 +466,10 @@ if(typeof L==='undefined'){$('statusText').textContent='Leaflet non caricato: se
 const map=L.map('map').setView([44.8015,10.3279],13);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
 const shapeLayer=L.layerGroup().addTo(map),trailLayer=L.layerGroup().addTo(map),meLayer=L.layerGroup().addTo(map),busLayer=L.layerGroup().addTo(map);
-window.addEventListener('tabchange',e=>{if(e.detail==='mappa')setTimeout(()=>map.invalidateSize(),0);if(e.detail==='viaggio')setTimeout(()=>{tmap.invalidateSize();drawRT()},0);if(e.detail==='strumenti')renderData()});
+/* una mappa nascosta ha dimensione zero: l'inquadratura si rimanda a quando la scheda Mappa è visibile */
+let pendingFit=null;
+function fitMain(b,o){if($('p-mappa').hidden){pendingFit=[b,o];return}map.invalidateSize(false);map.fitBounds(b,o)}
+window.addEventListener('tabchange',e=>{if(e.detail==='mappa')setTimeout(()=>{map.invalidateSize(false);if(pendingFit){map.fitBounds(...pendingFit);pendingFit=null}},0);if(e.detail==='viaggio')setTimeout(()=>{tmap.invalidateSize(false);OPTS[SEL]?drawJourney():drawRT()},0);if(e.detail==='strumenti')renderData()});
 let ZIPBUF=null,NET=null;
 
 const PAL=['#E6194B','#3CB44B','#4363D8','#F58231','#911EB4','#F032E6','#469990','#9A6324','#800000','#808000','#000075','#42D4F4','#C99700'];
@@ -521,7 +532,7 @@ async function poll(){
     render();
     if(!NET&&!netP)setTimeout(()=>ensureNet().catch(()=>{}),1500);
     if(firstFit&&V.size&&!me&&RSEL.size){firstFit=false;redrawShapes();fitSelected()}
-    if(firstFit&&V.size&&!me){firstFit=false;const b2=L.latLngBounds([...V.values()].map(v=>[v.lat,v.lon]));if(b2.isValid())map.fitBounds(b2.pad(.1),{maxZoom:14})}
+    if(firstFit&&V.size&&!me){firstFit=false;const b2=L.latLngBounds([...V.values()].map(v=>[v.lat,v.lon]));if(b2.isValid())fitMain(b2.pad(.1),{maxZoom:14})}
   }catch(e){errCount++;lastErr=e;
     const net=e instanceof TypeError;
     const tech=net?(isLocal?'Il server locale non risponde o non raggiunge TEP: controlla la finestra di <code>TepServer</code>.'
@@ -732,7 +743,7 @@ function fitSelected(){
   for(const id of RSEL){for(const s of ST.routeShapes.get(id)||[])pts.push(...(ST.shapes.get(s)||[]))}
   for(const v of V.values())if(RSEL.has(v.route))pts.push([v.lat,v.lon]);
   if(me)pts.push([me.lat,me.lon]);
-  if(pts.length){const b=L.latLngBounds(pts);if(b.isValid())map.fitBounds(b.pad(.05),{maxZoom:15})}}
+  if(pts.length){const b=L.latLngBounds(pts);if(b.isValid())fitMain(b.pad(.05),{maxZoom:15})}}
 function setLines(set,fit=true){
   RSEL=set;store.set('lines',JSON.stringify([...RSEL]));
   if(selVeh&&RSEL.size&&!RSEL.has(V.get(selVeh)?.route))selVeh=null;
@@ -960,8 +971,63 @@ function fillStops(){
   const acc=new Map();
   for(const s of ST.stops.values()){if(!s.name||!s.lat||!s.lon)continue;const k=s.name.toLowerCase();let a=acc.get(k);if(!a)acc.set(k,a={name:s.name,lat:0,lon:0,n:0});a.lat+=s.lat;a.lon+=s.lon;a.n++}
   STOPN.clear();for(const [k,a] of acc)STOPN.set(k,{lat:a.lat/a.n,lon:a.lon/a.n,name:a.name});
-  $('stopList').innerHTML=[...STOPN.values()].map(x=>x.name).sort((a,b)=>a.localeCompare(b,'it')).map(n=>`<option value="${esc(n)}">`).join('')}
+  for(const v of STOPN.values())v.n=fold(v.name)}
 for(const k of ['from','to'])$(k+'Alt').addEventListener('change',e=>{PICK[k].i=+e.target.value;runTrip()});
+/* completamento automatico: fermate dagli orari già caricati e indirizzi da Photon (Komoot), il geocoder OSM
+   pensato per la ricerca mentre si scrive; Nominatim non consente questo uso e resta solo per la ricerca all'invio */
+const fold=t=>String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const AC={from:{items:[],act:-1,t:0,ctl:null},to:{items:[],act:-1,t:0,ctl:null}},PH=new Map();
+async function photon(q,signal){
+  const key=fold(q);if(PH.has(key))return PH.get(key);
+  const r=await fetch('https://photon.komoot.io/api/?lang=it&limit=6&lat=44.8015&lon=10.3279&bbox=9.40,44.30,10.55,45.15&q='+encodeURIComponent(q),{signal});
+  if(!r.ok)throw Error('Photon: HTTP '+r.status);
+  const seen=new Set(),out=[];
+  for(const f of (await r.json()).features||[]){
+    const p=f.properties||{},[lon,lat]=f.geometry?.coordinates||[];if(!isFinite(lat)||!isFinite(lon))continue;
+    const main=p.street?(p.street+(p.housenumber?' '+p.housenumber:'')):(p.name||'');if(!main)continue;
+    const named=p.name&&p.street&&p.name!==p.street?p.name+', ':'';
+    const label=named+main,place=[p.district||p.locality,p.city||p.county].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join(', ');
+    const k=fold(label+'|'+place);if(seen.has(k))continue;seen.add(k);
+    out.push({label,detail:place,kind:p.osm_key==='highway'&&!p.housenumber?'Via':p.housenumber?'Indirizzo':'Luogo',lat,lon,name:label+(place?', '+place:'')})}
+  PH.set(key,out);return out}
+function stopSugg(q){
+  const f=fold(q),a=[],b=[];
+  for(const v of STOPN.values()){const i=v.n.indexOf(f);if(i===0)a.push(v);else if(i>0)b.push(v)}
+  return [...a,...b].slice(0,3).map(v=>({label:v.name,detail:'Fermata TEP',kind:'Fermata',lat:v.lat,lon:v.lon,name:v.name}))}
+function acRender(k){
+  const A=AC[k],ul=$(k+'List'),inp=$(k),open=A.items.length>0;
+  ul.hidden=!open;inp.setAttribute('aria-expanded',String(open));
+  ul.innerHTML=A.items.map((x,i)=>`<li id="${k}Opt${i}" role="option" aria-selected="${i===A.act}" data-i="${i}"><span class="ack">${esc(x.kind)}</span><span class="acl">${esc(x.label)}</span>${x.detail?`<span class="acd">${esc(x.detail)}</span>`:''}</li>`).join('');
+  if(A.act>=0){inp.setAttribute('aria-activedescendant',k+'Opt'+A.act);$(k+'Opt'+A.act)?.scrollIntoView({block:'nearest'})}else inp.removeAttribute('aria-activedescendant')}
+function acClose(k){const A=AC[k];clearTimeout(A.t);A.ctl?.abort();A.items=[];A.act=-1;acRender(k)}
+function acPick(k,i){
+  const x=AC[k].items[i];if(!x)return;
+  $(k).value=x.label;PICK[k]={q:x.label,list:[{lat:x.lat,lon:x.lon,name:x.name}],i:0};
+  $(k+'Alt').hidden=true;setFieldErr(k,'');acClose(k)}
+function acInput(k){
+  const A=AC[k],q=$(k).value.trim();clearTimeout(A.t);A.ctl?.abort();
+  if(q.length<2||$(k).readOnly){acClose(k);return}
+  A.items=stopSugg(q);A.act=-1;acRender(k);
+  if(q.length<3)return;
+  A.t=setTimeout(async()=>{
+    A.ctl=new AbortController();
+    try{const ph=await photon(q,A.ctl.signal);if($(k).value.trim()!==q)return;
+      const st=stopSugg(q),names=new Set(st.map(x=>fold(x.label)));
+      A.items=[...st,...ph.filter(x=>!names.has(fold(x.label)))].slice(0,8);A.act=-1;acRender(k)}
+    catch(e){/* senza Photon restano le fermate e la ricerca all'invio */}},300)}
+for(const k of ['from','to']){
+  const inp=$(k),ul=$(k+'List');
+  inp.addEventListener('input',()=>acInput(k));
+  inp.addEventListener('keydown',e=>{
+    const A=AC[k],n=A.items.length;
+    if(e.key==='ArrowDown'&&n){e.preventDefault();A.act=(A.act+1)%n;acRender(k)}
+    else if(e.key==='ArrowUp'&&n){e.preventDefault();A.act=(A.act-1+n)%n;acRender(k)}
+    else if(e.key==='Enter'&&n&&A.act>=0){e.preventDefault();acPick(k,A.act)}
+    else if(e.key==='Escape'&&n){e.preventDefault();acClose(k)}});
+  inp.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==inp)acClose(k)},150));
+  /* pointerdown con preventDefault: il campo non perde il focus prima della scelta */
+  ul.addEventListener('pointerdown',e=>e.preventDefault());
+  ul.addEventListener('click',e=>{const li=e.target.closest('[data-i]');if(li){acPick(k,+li.dataset.i);inp.focus()}})}
 
 let OPTS=[],SEL=0,ORA=true,TRIP={};
 function delayArr(N){
@@ -1039,7 +1105,8 @@ function stepsHtml(J){
   return`<ol class="steps">${li.join('')}</ol>`}
 function renderOpts(){
   const p=$('p-viaggio'),had=p.classList.contains('res');p.classList.toggle('res',OPTS.length>0);
-  if(!had&&OPTS.length)setTimeout(()=>tmap.invalidateSize(),0);
+  /* la mappa era nascosta (telefono): Leaflet deve rileggere le dimensioni prima di inquadrare il percorso */
+  if(!had&&OPTS.length)tmap.invalidateSize(false);
   $('opts').innerHTML=OPTS.map((J,i)=>{
     const ch=J.rides-1;
     const lines=J.walkOnly?'<span class="muted">Solo a piedi</span>':J.legs.filter(l=>l.type==='ride').map(l=>{const r=route(l.P.route);return`<span class="badge" style="${sty(r)}">${esc(r.short)}</span>`}).join('<span class="muted">›</span>');
@@ -1047,7 +1114,7 @@ function renderOpts(){
 $('opts').addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(!b)return;SEL=+b.dataset.o;renderOpts();drawJourney()});
 
 function drawJourney(){
-  jLayer.clearLayers();const J=OPTS[SEL];if(!J)return drawRT();
+  jLayer.clearLayers();tmap.invalidateSize(false);const J=OPTS[SEL];if(!J)return drawRT();
   const {o,d}=TRIP,pts=[[o.lat,o.lon],[d.lat,d.lon]];
   const pt=i=>i===-1?[o.lat,o.lon]:i===-2?[d.lat,d.lon]:[NET.sLat[i],NET.sLon[i]];
   if(J.walkOnly)L.polyline([pt(-1),pt(-2)],{color:'#5d6672',weight:4,dashArray:'2 8',interactive:false}).addTo(jLayer);
