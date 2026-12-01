@@ -71,7 +71,6 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .switch input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}
 .switch input:checked{background:#0f7a39}
 .switch input:checked::after{transform:translateX(18px)}
-.help{margin:0 0 2px;font-size:13px}
 #lineNote:empty{display:none}
 #lineNote{margin:8px 0 0}
 .detail .dhead{display:flex;gap:12px;align-items:flex-start}
@@ -163,7 +162,15 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .steps li.walk::before{background:transparent;border:2px dotted var(--muted);width:7px;height:7px}
 .rt{color:var(--early);font-weight:600}
 .pass{font-size:13px;color:var(--muted);margin-top:4px}
-.legend{margin:10px 0 0;font-size:13px}
+.info{margin-top:8px;font-size:13px;color:var(--muted)}
+.info summary{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;font-weight:600;color:var(--ink);list-style:none}
+.info summary::-webkit-details-marker{display:none}
+.info summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin:0 6px 0 2px;transition:transform .15s}
+.info[open] summary::before{transform:rotate(45deg)}
+.info summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.infobody p{margin:0 0 8px;max-width:60ch}
+.legrow{display:flex;gap:10px;align-items:flex-start}
+.legrow svg{flex:none;overflow:visible}
 .chip.all{padding:0 12px}
 .vmore{margin-top:10px}
 .chip.more{padding:0 14px;border-style:dashed;color:var(--muted);font-weight:600}
@@ -199,7 +206,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
  #p-viaggio .optsec{grid-row:3}
  #p-viaggio:not(.res) #tmap{display:none}
 }
-@media(prefers-reduced-motion:reduce){.status.load .dot{animation:none}.switch input,.switch input::after{transition:none}}
+@media(prefers-reduced-motion:reduce){.status.load .dot{animation:none}.info summary::before{transition:none}.switch input,.switch input::after{transition:none}}
 </style>
 </head>
 <body>
@@ -223,11 +230,17 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
   <section class="block" aria-labelledby="h-linee">
    <h2 id="h-linee" class="sr">Linee</h2>
    <input id="q" type="search" placeholder="Cerca una linea, per esempio 7 o 21" autocomplete="off" aria-label="Cerca una linea">
-   <label class="switch"><input type="checkbox" id="multi" role="switch" aria-describedby="multiHelp"><span>Più linee insieme</span></label>
-   <p id="multiHelp" class="muted help">Con l'interruttore attivo puoi seguire fino a 3 linee. La scelta resta salvata su questo dispositivo.</p>
+   <label class="switch"><input type="checkbox" id="multi" role="switch"><span>Più linee insieme <span class="muted">(fino a 3)</span></span></label>
    <div id="lines" class="lines" role="group" aria-label="Filtra per linea"></div>
    <p id="lineNote" class="muted" role="status"></p>
-   <p class="legend muted">Il numero sul disco è la linea e la punta indica il senso di marcia. Il capolinea verso cui va il mezzo è scritto nell'elenco e nel dettaglio («verso …»). Le linee senza mezzi in servizio sono raccolte in fondo, e la ricerca le trova tutte.</p>
+   <details class="info">
+    <summary>Come leggere la mappa</summary>
+    <div class="infobody">
+     <p class="legrow"><svg viewBox="0 3 40 40" width="32" height="32" aria-hidden="true" style="transform:rotate(45deg)"><path d="M20 1.5 L29.9 16.2 A12 12 0 1 1 10.1 16.2 Z" fill="#4363D8" stroke="#fff" stroke-width="2.5"/></svg><span>Il numero sul disco è la linea, la punta indica il senso di marcia. Il capolinea verso cui va il mezzo è scritto nell'elenco («verso …»).</span></p>
+     <p>Le linee scelte, una o fino a tre con «Più linee insieme», restano salvate su questo dispositivo.</p>
+     <p>Le posizioni arrivano da TEP circa ogni minuto, quindi possono essere un po' indietro rispetto al mezzo reale.</p>
+    </div>
+   </details>
   </section>
   <section id="nearSec" class="block" hidden aria-labelledby="h-near">
    <p id="geoMsg" class="muted" role="status"></p>
@@ -270,7 +283,14 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
    <p id="tripMsg" class="muted" role="status" hidden></p>
   </form>
   <section class="block optsec" aria-label="Soluzioni"><ul id="opts" class="opts"></ul>
-   <p class="muted">Percorsi con al massimo 2 cambi e fino a 600 m a piedi per raggiungere le fermate o cambiare fermata. Indirizzi suggeriti da Photon (Komoot) e cercati con Nominatim nella provincia di Parma, su dati © contributori OpenStreetMap.</p></section>
+   <details class="info">
+    <summary>Come calcolo i percorsi</summary>
+    <div class="infobody">
+     <p>Percorsi con al massimo 2 cambi e fino a 600 m a piedi per raggiungere le fermate o per cambiare fermata.</p>
+     <p>Gli orari vengono dalla tabella TEP. Quando TEP pubblica i ritardi di una corsa, la tratta è segnata «tempo reale».</p>
+     <p>Indirizzi suggeriti da Photon (Komoot) e cercati con Nominatim nella provincia di Parma, su dati © contributori OpenStreetMap.</p>
+    </div>
+   </details></section>
  </aside>
  <main id="tmap" aria-label="Mappa del viaggio"></main>
 </div>
