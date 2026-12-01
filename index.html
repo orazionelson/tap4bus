@@ -65,6 +65,15 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .chip small{font-weight:500;color:var(--muted)}
 .chip.off{border-color:var(--line)}.chip.off .sw{background:var(--soft);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
 .chip[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.chip.full{border-style:dashed;cursor:not-allowed}
+.switch{display:flex;align-items:center;gap:10px;margin-top:10px;min-height:44px;cursor:pointer;font-weight:600;font-size:14px}
+.switch input{appearance:none;-webkit-appearance:none;flex:none;width:42px;height:24px;min-height:0;margin:0;padding:0;border:0;border-radius:12px;background:var(--edge);position:relative;cursor:pointer;transition:background .15s}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}
+.switch input:checked{background:#0f7a39}
+.switch input:checked::after{transform:translateX(18px)}
+.help{margin:0 0 2px;font-size:13px}
+#lineNote:empty{display:none}
+#lineNote{margin:8px 0 0}
 .detail .dhead{display:flex;gap:12px;align-items:flex-start}
 .badge{flex:none;min-width:44px;height:44px;padding:0 8px;border-radius:22px;display:grid;place-items:center;font:700 17px "Space Grotesk",sans-serif;background:var(--c);color:var(--t)}
 .dhead strong{display:block;font-size:16px;line-height:1.25}
@@ -178,7 +187,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
  #p-viaggio .optsec{grid-row:3}
  #p-viaggio:not(.res) #tmap{display:none}
 }
-@media(prefers-reduced-motion:reduce){.status.load .dot{animation:none}}
+@media(prefers-reduced-motion:reduce){.status.load .dot{animation:none}.switch input,.switch input::after{transition:none}}
 </style>
 </head>
 <body>
@@ -202,7 +211,10 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
   <section class="block" aria-labelledby="h-linee">
    <h2 id="h-linee" class="sr">Linee</h2>
    <input id="q" type="search" placeholder="Cerca una linea, per esempio 7 o 21" autocomplete="off" aria-label="Cerca una linea">
+   <label class="switch"><input type="checkbox" id="multi" role="switch" aria-describedby="multiHelp"><span>Più linee insieme</span></label>
+   <p id="multiHelp" class="muted help">Con l'interruttore attivo puoi seguire fino a 3 linee. La scelta resta salvata su questo dispositivo.</p>
    <div id="lines" class="lines" role="group" aria-label="Filtra per linea"></div>
+   <p id="lineNote" class="muted" role="status"></p>
    <p class="legend muted">Il numero sul disco è la linea e la punta indica il senso di marcia. Il capolinea verso cui va il mezzo è scritto nell'elenco e nel dettaglio («verso …»). Le linee in grigio adesso non hanno mezzi in servizio.</p>
   </section>
   <section id="nearSec" class="block" hidden aria-labelledby="h-near">
@@ -432,7 +444,14 @@ const slash=s=>s.endsWith('/')?s:s+'/';
 let base=slash(store.get('base',isLocal?'/tep/':DIRECT)),every=+store.get('every','15');
 let ST={routes:new Map(),trips:new Map(),stops:new Map(),shapes:new Map(),routeShapes:new Map()},staticErr=null;
 const V=new Map(),HIST=new Map(),TUt=new Map(),TUv=new Map();
-let selRoute=null,selVeh=null,feedTs=0,lastOk=0,lastErr=null,errCount=0,timer=0,firstFit=true;
+/* linee selezionate: una sola, oppure fino a 3 con l'interruttore "Più linee"; la scelta resta salvata sul dispositivo */
+const MAXL=3;
+let RSEL=new Set((()=>{try{const a=JSON.parse(store.get('lines','[]'));return Array.isArray(a)?a.map(String).slice(0,MAXL):[]}catch(e){return[]}})()),MULTI=store.get('multi','0')==='1';
+if(!MULTI&&RSEL.size>1)RSEL=new Set([[...RSEL].pop()]);
+const inSel=v=>!RSEL.size||RSEL.has(v.route);
+const andList=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' e '+a[a.length-1];
+const selNames=()=>[...RSEL].map(id=>route(id).short).sort(nat);
+let selVeh=null,feedTs=0,lastOk=0,lastErr=null,errCount=0,timer=0,firstFit=true;
 let reads=0,lastCount=0,lastSpeed=0,me=null;const HDR=[];
 
 if(typeof L==='undefined'){$('statusText').textContent='Leaflet non caricato: serve la connessione a unpkg.com';throw Error('Leaflet assente')}
@@ -501,6 +520,7 @@ async function poll(){
     showMsg(staticErr?'Gli orari non sono disponibili, quindi i bus compaiono solo con il numero di linea e senza fermate.<details><summary>Dettagli tecnici</summary>'+esc(staticErr.message)+'</details>':'');
     render();
     if(!NET&&!netP)setTimeout(()=>ensureNet().catch(()=>{}),1500);
+    if(firstFit&&V.size&&!me&&RSEL.size){firstFit=false;redrawShapes();fitSelected()}
     if(firstFit&&V.size&&!me){firstFit=false;const b2=L.latLngBounds([...V.values()].map(v=>[v.lat,v.lon]));if(b2.isValid())map.fitBounds(b2.pad(.1),{maxZoom:14})}
   }catch(e){errCount++;lastErr=e;
     const net=e instanceof TypeError;
@@ -603,7 +623,7 @@ function icon(v){const r=route(v.route),s=String(r.short);
 
 function render(){
   for(const v of V.values()){
-    const show=!selRoute||v.route===selRoute;
+    const show=inSel(v);
     const k=key(v);if(k!==v.iconKey){v.marker.setIcon(icon(v));v.iconKey=k}
     if(v.id===selVeh)v.marker.setZIndexOffset(1000);else v.marker.setZIndexOffset(0);
     if(show&&!busLayer.hasLayer(v.marker))busLayer.addLayer(v.marker);
@@ -614,8 +634,8 @@ function tick(){
   if(lastErr&&!lastOk){setStatus('err','Feed non raggiungibile');return}
   if(!lastOk){setStatus('load','Leggo le posizioni…');return}
   const age=feedTs?now()-feedTs:(Date.now()-lastOk)/1000;
-  const n=selRoute?[...V.values()].filter(v=>v.route===selRoute).length:V.size;
-  const txt=`${n} ${n===1?'mezzo':'mezzi'}${selRoute?' sulla linea '+route(selRoute).short:''} · dati di ${ago(age)}`;
+  const n=RSEL.size?[...V.values()].filter(inSel).length:V.size;
+  const txt=`${n} ${n===1?'mezzo':'mezzi'}${RSEL.size?(RSEL.size===1?' sulla linea ':' sulle linee ')+andList(selNames()):''} · dati di ${ago(age)}`;
   setStatus(lastErr?'err':age>120?'warn':'ok',lastErr?txt+' · ultimo tentativo fallito':txt)}
 setInterval(tick,1000);
 
@@ -625,17 +645,18 @@ function renderLines(){
   const q=$('q').value.trim().toLowerCase();
   const list=[...ids].map(route).filter(r=>!q||String(r.short).toLowerCase().includes(q)||r.long.toLowerCase().includes(q))
     .sort((a,b)=>((cnt.get(b.id)?1:0)-(cnt.get(a.id)?1:0))||nat(a.short,b.short));
-  const all=`<button class="chip all" type="button" data-r="" aria-pressed="${!selRoute}" aria-label="Tutte le linee, ${V.size} ${V.size===1?'mezzo':'mezzi'} in servizio">Tutte le linee<small aria-hidden="true">${V.size}</small></button>`;
+  const all=`<button class="chip all" type="button" data-all="1" aria-pressed="${!RSEL.size}" aria-label="Tutte le linee, ${V.size} ${V.size===1?'mezzo':'mezzi'} in servizio">Tutte le linee<small aria-hidden="true">${V.size}</small></button>`;
   $('lines').innerHTML=all+(list.length?list.map(r=>{const c=cnt.get(r.id)||0;
-    return `<button class="chip${c?'':' off'}" type="button" data-r="${esc(r.id)}" aria-pressed="${r.id===selRoute}" aria-label="${esc('Linea '+r.short+(r.long?', '+r.long:'')+', '+(c?c+(c===1?' mezzo':' mezzi')+' in servizio':'nessun mezzo in servizio'))}" title="${esc(r.long)}"><span class="sw" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><small aria-hidden="true">${c||'—'}</small></button>`}).join('')
+    const on=RSEL.has(r.id),full=MULTI&&!on&&RSEL.size>=MAXL;
+    return `<button class="chip${c?'':' off'}${full?' full':''}" type="button" data-r="${esc(r.id)}" aria-pressed="${on}"${full?' aria-disabled="true"':''} aria-label="${esc('Linea '+r.short+(r.long?', '+r.long:'')+', '+(c?c+(c===1?' mezzo':' mezzi')+' in servizio':'nessun mezzo in servizio'))}" title="${esc(r.long)}"><span class="sw" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><small aria-hidden="true">${c||'—'}</small></button>`}).join('')
     :'<p class="empty">Nessuna linea corrisponde alla ricerca. Prova con il solo numero.</p>')}
 
 const title=v=>{const r=route(v.route),h=headOf(v);return h?'verso '+h:(r.long||'Linea '+r.short)};
 const vItem=(v,right)=>{const r=route(v.route);
   return `<li><button type="button" data-v="${esc(v.id)}" aria-current="${v.id===selVeh}" aria-label="${esc('Linea '+r.short+', '+title(v)+', mezzo '+v.label)}"><span class="badge" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><span class="t" aria-hidden="true">${esc(title(v))}<br><span class="muted">Mezzo ${esc(v.label)}</span></span><span class="r">${right}</span></button></li>`};
 function renderList(){
-  const vs=[...V.values()].filter(v=>!selRoute||v.route===selRoute).sort((a,b)=>nat(route(a.route).short,route(b.route).short)||nat(a.label,b.label));
-  $('listTitle').textContent=selRoute?`Mezzi della linea ${route(selRoute).short}`:'Mezzi in servizio';
+  const vs=[...V.values()].filter(inSel).sort((a,b)=>nat(route(a.route).short,route(b.route).short)||nat(a.label,b.label));
+  $('listTitle').textContent=RSEL.size?`Mezzi ${RSEL.size===1?'della linea':'delle linee'} ${andList(selNames())}`:'Mezzi in servizio';
   $('vehicles').innerHTML=vs.length?vs.map(v=>{const d=delayOf(tuFor(v));
     return vItem(v,`<span class="${delayCls(d)}">${d==null?'':fmtDelay(d)}</span>`)}).join('')
     :`<li class="empty">${lastOk?'Nessun mezzo in servizio in questo momento.':'In attesa dei dati…'}</li>`}
@@ -643,8 +664,9 @@ function renderList(){
 function renderNear(){
   const box=$('nearBox');
   if(!me){box.hidden=true;return}
-  const near=[...V.values()].map(v=>({v,d:TEP.haversine(me.lat,me.lon,v.lat,v.lon)})).sort((a,b)=>a.d-b.d).slice(0,5);
+  const near=[...V.values()].filter(inSel).map(v=>({v,d:TEP.haversine(me.lat,me.lon,v.lat,v.lon)})).sort((a,b)=>a.d-b.d).slice(0,5);
   box.hidden=false;
+  $('h-near').textContent=RSEL.size?`Bus ${RSEL.size===1?'della linea':'delle linee'} ${andList(selNames())} vicino a te`:'Bus vicino a te';
   $('near').innerHTML=near.length?near.map(({v,d})=>{const dl=delayOf(tuFor(v));return vItem(v,`${fmtD(d)}<br><span class="${delayCls(dl)}">${dl==null?'':fmtDelay(dl)}</span>`)}).join('')
     :'<li class="empty">Nessun mezzo disponibile.</li>'}
 
@@ -702,16 +724,21 @@ function drawTrail(){
   if(h.length>1)L.polyline(h.map(p=>[p.lat,p.lon]),{color:'#14171c',weight:3,dashArray:'4 6',interactive:false}).addTo(trailLayer)}
 function redrawShapes(){
   shapeLayer.clearLayers();
-  if(selRoute)drawShapes(ST.routeShapes.get(selRoute)||[],route(selRoute).color);
+  if(RSEL.size)for(const id of RSEL)drawShapes(ST.routeShapes.get(id)||[],route(id).color);
   else{const v=V.get(selVeh);if(v&&v.shape)drawShapes([v.shape],route(v.route).color)}}
 
-function selectRoute(id){
-  selRoute=id;if(selVeh&&V.get(selVeh)?.route!==id&&id)selVeh=null;
-  redrawShapes();render();
-  if(!id)return;
-  const pts=[];for(const s of ST.routeShapes.get(id)||[])pts.push(...(ST.shapes.get(s)||[]));
-  for(const v of V.values())if(v.route===id)pts.push([v.lat,v.lon]);
+function fitSelected(){
+  const pts=[];
+  for(const id of RSEL){for(const s of ST.routeShapes.get(id)||[])pts.push(...(ST.shapes.get(s)||[]))}
+  for(const v of V.values())if(RSEL.has(v.route))pts.push([v.lat,v.lon]);
+  if(me)pts.push([me.lat,me.lon]);
   if(pts.length){const b=L.latLngBounds(pts);if(b.isValid())map.fitBounds(b.pad(.05),{maxZoom:15})}}
+function setLines(set,fit=true){
+  RSEL=set;store.set('lines',JSON.stringify([...RSEL]));
+  if(selVeh&&RSEL.size&&!RSEL.has(V.get(selVeh)?.route))selVeh=null;
+  redrawShapes();render();
+  if(fit&&RSEL.size)fitSelected()}
+function lineNote(t){$('lineNote').textContent=t}
 const narrow=()=>matchMedia('(max-width:760px)').matches;
 function selectVehicle(id,from){
   opener=from||null;selVeh=id;redrawShapes();render();
@@ -1063,7 +1090,20 @@ for(const r of document.querySelectorAll('input[name=when]'))r.addEventListener(
 const pick=e=>{const b=e.target.closest('[data-v]');if(!b)return;const v=V.get(b.dataset.v);selectVehicle(b.dataset.v,b);if(v)map.setView([v.lat,v.lon],Math.max(map.getZoom(),15))};
 $('vehicles').addEventListener('click',pick);
 $('near').addEventListener('click',pick);
-$('lines').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(!b)return;const r=b.dataset.r;selectRoute(!r||r===selRoute?null:r)});
+$('lines').addEventListener('click',e=>{
+  const b=e.target.closest('[data-r],[data-all]');if(!b)return;const r=b.dataset.r;
+  if(b.dataset.all){lineNote('');setLines(new Set());return}
+  if(!MULTI){setLines(RSEL.size===1&&RSEL.has(r)?new Set():new Set([r]));return}
+  const n=new Set(RSEL);
+  if(n.has(r)){n.delete(r);lineNote('')}
+  else if(n.size>=MAXL){lineNote(`Puoi seguire al massimo ${MAXL} linee insieme. Togline una per aggiungere la linea ${route(r).short}.`);return}
+  else{n.add(r);lineNote('')}
+  setLines(n,n.size>RSEL.size)});
+$('multi').checked=MULTI;
+$('multi').addEventListener('change',()=>{
+  MULTI=$('multi').checked;store.set('multi',MULTI?'1':'0');lineNote('');
+  /* tornando a una linea sola resta l'ultima aggiunta */
+  if(!MULTI&&RSEL.size>1)setLines(new Set([[...RSEL].pop()]));else render()});
 $('q').addEventListener('input',renderLines);
 map.on('click',()=>{if(selVeh){selVeh=null;redrawShapes();render()}});
 $('base').value=base;
