@@ -589,7 +589,7 @@ function buildDir(N){
   N.PAT.forEach((P,p)=>{
     const c=new Map();for(let j=0;j<P.m;j++){const h=N.tHead[P.trip[j]];if(h)c.set(h,(c.get(h)||0)+1)}
     let head='',best=0;for(const [h,n] of c)if(n>best){best=n;head=h}
-    if(!head)return;
+    P.head=head;if(!head)return;
     for(let i=0;i<P.n;i++){const k=P.route+'|'+N.sId[P.stops[i]];let a=m.get(k);if(!a)m.set(k,a=[]);a.push({p,i,head})}});
   DIR=m}
 function headOf(v){
@@ -1130,13 +1130,28 @@ function drawJourney(){
   const b=L.latLngBounds(pts);if(b.isValid())tmap.fitBounds(b.pad(.12),{maxZoom:16});
   drawRT()}
 
-/* in modalità Ora: i mezzi delle linee del viaggio, aggiornati a ogni lettura del feed */
+/* fermate che mancano al mezzo v per arrivare alla fermata di salita della tratta l, oppure null se il mezzo
+   va nell'altro senso, l'ha già superata o il suo senso non si può stabilire (fermata comune ai due sensi) */
+function stopsToBoard(v,l){
+  if(!NET||!DIR||v.route!==l.P.route)return null;
+  const head=l.P.head||NET.tHead[l.trip],b=l.P.stops[l.from],c=DIR.get(v.route+'|'+v.stopId);
+  if(!head||!c)return null;
+  const heads=new Set(c.map(x=>x.head));
+  if(!heads.has(head))return null;
+  if(heads.size>1&&headOf(v)!==head)return null;
+  let best=null;
+  for(const x of c){if(x.head!==head)continue;const bi=NET.PAT[x.p].stops.indexOf(b);if(bi>=x.i&&(best==null||bi-x.i<best))best=bi-x.i}
+  return best}
+/* in modalità Adesso: i mezzi che possono servire per il viaggio, aggiornati a ogni lettura del feed */
 function drawRT(){
   rtLayer.clearLayers();
   const J=OPTS[SEL];if(!ORA||!J||J.walkOnly||$('p-viaggio').hidden)return;
-  const rs=new Set(J.legs.filter(l=>l.type==='ride').map(l=>l.P.route));
-  for(const v of V.values())if(rs.has(v.route))
-    L.marker([v.lat,v.lon],{icon:icon(v),keyboard:false}).bindTooltip(`Linea ${esc(route(v.route).short)} · ${esc(title(v))} · mezzo ${esc(v.label)}`).addTo(rtLayer)}
+  for(const l of J.legs){if(l.type!=='ride')continue;
+    const bn=NET.sName[l.P.stops[l.from]];
+    for(const v of V.values()){
+      const n=stopsToBoard(v,l);if(n==null)continue;
+      const where=n===0?`alla fermata ${bn} o in arrivo`:`a ${n} ${n===1?'fermata':'fermate'} da ${bn}`;
+      L.marker([v.lat,v.lon],{icon:icon(v),keyboard:false}).bindTooltip(esc(`Linea ${route(v.route).short} verso ${l.P.head||NET.tHead[l.trip]} · ${where} · mezzo ${v.label}`)).addTo(rtLayer)}}}
 
 $('tripForm').addEventListener('submit',e=>{e.preventDefault();runTrip()});
 for(const k of ['from','to'])$(k).addEventListener('input',()=>{if($(k).getAttribute('aria-invalid')==='true')setFieldErr(k,'')});
