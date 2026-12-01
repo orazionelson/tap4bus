@@ -1152,6 +1152,34 @@ function renderOpts(){
     return`<li class="opt" aria-current="${i===SEL}"><button type="button" data-o="${i}"><div class="ohead"><b>${fmtT(J.dep)} → ${fmtT(J.arr)}</b><span class="muted">${fmtMin(J.arr-J.dep)} · ${J.walkOnly?'a piedi':ch?ch+(ch>1?' cambi':' cambio'):'diretto'}</span></div><div class="olines">${lines}</div></button>${i===SEL?stepsHtml(J):''}</li>`}).join('')}
 $('opts').addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(!b)return;SEL=+b.dataset.o;renderOpts();drawJourney()});
 
+/* ritaglia il percorso della corsa (shapes.txt) fra la fermata di salita (indice from in stops) e l'ultima.
+   stops contiene tutte le fermate della corsa dalla prima: si proiettano sul percorso una dopo l'altra,
+   sempre in avanti, così i percorsi ad anello o che ripassano per la stessa strada non confondono
+   andata e ritorno. Restituisce null se il percorso manca o se una fermata ne dista più di 150 m. */
+function shapeSlice(tripId,stops,from=0){
+  const sh=ST.shapes.get(ST.trips.get(tripId)?.shape);if(!sh||sh.length<2||stops.length<2)return null;
+  const la0=stops[0][0],kx=Math.cos(la0*Math.PI/180)*111320,ky=110540;
+  const xy=p=>[(p[1]-stops[0][1])*kx,(p[0]-la0)*ky];
+  const P=sh.map(xy),n=P.length,cum=[0];
+  for(let k=1;k<n;k++)cum.push(cum[k-1]+Math.hypot(P[k][0]-P[k-1][0],P[k][1]-P[k-1][1]));
+  const proj=[];let k0=0,t0=0;
+  for(let j=0;j<stops.length;j++){
+    const q=xy(stops[j]),start=cum[k0]+t0*(cum[k0+1]-cum[k0]);
+    const reach=j?Math.hypot(...[0,1].map(c=>q[c]-xy(stops[j-1])[c]))*3+500:Infinity;
+    let best=null;
+    for(let k=k0;k<n-1;k++){
+      if(cum[k]-start>reach)break;
+      const [ax,ay]=P[k],[bx,by]=P[k+1],dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+      let t=L2?((q[0]-ax)*dx+(q[1]-ay)*dy)/L2:0;t=Math.max(k===k0?t0:0,Math.min(1,t));
+      const d=Math.hypot(ax+t*dx-q[0],ay+t*dy-q[1]);
+      if(!best||d<best.d)best={d,k,t}}
+    if(!best||best.d>150)return null;
+    proj.push(best);k0=best.k;t0=best.t}
+  const at=(k,t)=>[sh[k][0]+t*(sh[k+1][0]-sh[k][0]),sh[k][1]+t*(sh[k+1][1]-sh[k][1])];
+  const a=proj[from],z=proj[proj.length-1],out=[at(a.k,a.t)];
+  for(let k=a.k+1;k<=z.k;k++)out.push(sh[k]);
+  out.push(at(z.k,z.t));
+  return out}
 function drawJourney(){
   jLayer.clearLayers();tmap.invalidateSize(false);const J=OPTS[SEL];if(!J)return drawRT();
   const {o,d}=TRIP,pts=[[o.lat,o.lon],[d.lat,d.lon]];
@@ -1159,8 +1187,10 @@ function drawJourney(){
   if(J.walkOnly)L.polyline([pt(-1),pt(-2)],{color:'#5d6672',weight:4,dashArray:'2 8',interactive:false}).addTo(jLayer);
   for(const l of J.legs){
     if(l.type==='walk'){const a=pt(l.from),b=pt(l.to);L.polyline([a,b],{color:'#5d6672',weight:4,dashArray:'2 8',interactive:false}).addTo(jLayer);continue}
-    const r=route(l.P.route),line=[];
-    for(let i=l.from;i<=l.to;i++){const s=l.P.stops[i];line.push([NET.sLat[s],NET.sLon[s]]);pts.push([NET.sLat[s],NET.sLon[s]])}
+    const r=route(l.P.route),stops=[];
+    for(let i=0;i<=l.to;i++){const s=l.P.stops[i];stops.push([NET.sLat[s],NET.sLon[s]])}
+    /* tracciato della corsa da shapes.txt fra salita e discesa; se manca o non combacia con le fermate, segmenti fra le fermate */
+    const line=shapeSlice(NET.tId[l.trip],stops,l.from)||stops.slice(l.from);pts.push(...line);
     L.polyline(line,{color:r.color,weight:6,opacity:.85,interactive:false}).addTo(jLayer);
     for(const i of [l.from,l.to]){const s=l.P.stops[i];
       L.circleMarker([NET.sLat[s],NET.sLon[s]],{radius:6,color:r.color,weight:3,fillColor:'#fff',fillOpacity:1}).bindTooltip(`${esc(NET.sName[s])} · ${fmtT(i===l.from?l.dep:l.arr)}`).addTo(jLayer)}}
