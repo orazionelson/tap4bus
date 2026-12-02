@@ -66,6 +66,21 @@ test('mappa: direzione dedotta, numero di linea sopra la goccia, chip accessibil
   assert.match(rot, /rotate/, 'la goccia ha una direzione');
 });
 
+test('avviso sui dati sopra la mappa, chiuso una volta per tutte', async t => {
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    const { p } = await open(t, { width, height });
+    assert.equal(await p.$eval('#dataNote', e => e.hidden), false, `visibile alla prima apertura (${width})`);
+    assert.match(await p.textContent('#dataNote'), /I dati vengono da TEP.*possono non comparire sulla mappa o avere una posizione imprecisa/);
+    const [n, m] = await Promise.all(['#dataNote', '#map'].map(s => p.$eval(s, e => e.getBoundingClientRect().toJSON())));
+    assert.ok(n.bottom <= m.top + 1 && Math.abs(n.left - m.left) < 1 && Math.abs(n.width - m.width) < 1, 'sopra la mappa, alla stessa larghezza');
+    await p.click('#dataNoteOk');
+    assert.equal(await p.$eval('#dataNote', e => e.hidden), true);
+    assert.equal(await focused(p), 'q');
+    await p.reload(); await p.waitForSelector('#vehicles li button', { state: 'attached' });
+    assert.equal(await p.$eval('#dataNote', e => e.hidden), true, 'non ricompare');
+  }
+});
+
 test('dettaglio del mezzo: testi, focus ed Esc', async t => {
   const { p } = await open(t, { step: 1 });
   await p.click('[data-v="1753"]');

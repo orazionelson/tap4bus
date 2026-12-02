@@ -45,6 +45,14 @@ h3{font-size:13px;font-weight:700;margin:14px 0 6px;color:var(--muted)}
 [hidden]{display:none!important}
 .app{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);height:calc(100vh - var(--tabs));height:calc(100dvh - var(--tabs))}
 aside{overflow-y:auto;border-right:1px solid var(--line);display:flex;flex-direction:column}
+/* avviso sui dati sopra la mappa: occupa una riga propria, che sparisce quando è chiuso */
+#p-mappa{grid-template-rows:auto minmax(0,1fr)}
+#p-mappa>aside{grid-column:1;grid-row:1/span 2}
+#p-mappa>#map{grid-column:2;grid-row:2}
+.dnote{grid-column:2;grid-row:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;background:var(--soft);border-bottom:1px solid var(--line);font-size:14px}
+.dnote[hidden]{display:none}
+.dnote p{margin:0;flex:1 1 280px;max-width:75ch}
+.dnote .btn{flex:none}
 #map{height:100%;background:#dfe5e8}
 .head{background:var(--band);color:var(--bandInk);padding:14px 18px 12px;border-bottom:1px solid var(--line)}
 .status{margin:0;font-size:13px;display:flex;gap:8px;align-items:center}
@@ -213,6 +221,10 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
  .app{grid-template-columns:1fr;grid-template-rows:58vh auto;height:auto}
  #map,#tmap{grid-row:1;height:58vh}
  aside{grid-row:2;overflow:visible;border:0}
+ #p-mappa{grid-template-rows:auto 58vh auto}
+ #p-mappa>.dnote{grid-column:1;grid-row:1}
+ #p-mappa>#map{grid-column:1;grid-row:2}
+ #p-mappa>aside{grid-column:1;grid-row:3}
  .lines{max-height:none}
  .brand small{display:none}
  .brand{margin-right:10px;font-size:16px}
@@ -263,7 +275,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
     <div class="infobody">
      <p class="legrow"><svg viewBox="0 3 40 40" width="32" height="32" aria-hidden="true" style="transform:rotate(45deg)"><path d="M20 1.5 L29.9 16.2 A12 12 0 1 1 10.1 16.2 Z" fill="#4363D8" stroke="#fff" stroke-width="2.5"/></svg><span>Il numero sul disco è la linea, la punta indica il senso di marcia. Il capolinea verso cui va il mezzo è scritto nell'elenco («verso …»).</span></p>
      <p>Le linee scelte, una o fino a tre con «Più linee insieme», restano salvate su questo dispositivo.</p>
-     <p>Le posizioni arrivano da TEP circa ogni minuto, quindi possono essere un po' indietro rispetto al mezzo reale.</p>
+     <p>I dati vengono da TEP, che li pubblica in formato aperto. Alcuni mezzi in servizio possono non comparire sulla mappa o avere una posizione imprecisa. Le posizioni arrivano circa ogni minuto, quindi possono essere un po' indietro rispetto al mezzo reale.</p>
     </div>
    </details>
   </section>
@@ -278,6 +290,10 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
    <button id="vMore" class="btn wide vmore" type="button" aria-controls="vehicles" aria-expanded="false" hidden></button>
   </section>
  </aside>
+ <div id="dataNote" class="dnote" role="region" aria-label="Avviso sui dati" hidden>
+  <p>I dati vengono da TEP, che li pubblica in formato aperto. Alcuni mezzi in servizio possono non comparire sulla mappa o avere una posizione imprecisa.</p>
+  <button class="btn" type="button" id="dataNoteOk">Ho capito</button>
+ </div>
  <main id="map" aria-label="Mappa dei mezzi"></main>
 </div>
 
@@ -1439,6 +1455,9 @@ for(const r of document.querySelectorAll('input[name=when]'))r.addEventListener(
 const pick=e=>{const b=e.target.closest('[data-v]');if(!b)return;const v=V.get(b.dataset.v);selectVehicle(b.dataset.v,b);if(v)map.setView([v.lat,v.lon],Math.max(map.getZoom(),15))};
 $('vehicles').addEventListener('click',pick);
 $('near').addEventListener('click',pick);
+/* avviso sui dati alla prima apertura: chiuso con "Ho capito", non si ripresenta */
+if(store.get('dataNote','')!=='1')$('dataNote').hidden=false;
+$('dataNoteOk').addEventListener('click',()=>{store.set('dataNote','1');$('dataNote').hidden=true;map.invalidateSize(false);$('q').focus()});
 $('lines').addEventListener('click',e=>{
   if(e.target.closest('#offToggle')){showOff=!showOff;renderLines();$('offToggle')?.focus();return}
   const b=e.target.closest('[data-r],[data-all]');if(!b)return;const r=b.dataset.r;
