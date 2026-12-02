@@ -129,6 +129,16 @@ details.panel>:last-child{margin-bottom:16px}
 .kpis b{display:block;font:700 22px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpis div{padding:8px 10px}.kpis b{font-size:19px}.kpis span{font-size:12px}}
 .kpis span{font-size:13px;color:var(--muted)}
+.aform{display:grid;gap:4px;max-width:440px;margin:8px 0 4px}
+.aform label:not(.switch){font-size:13px;color:var(--muted);margin-top:8px}
+.aform .btn.pri{margin-top:12px}
+.amsg:empty{display:none}.amsg{margin:10px 0;font-size:14px}.amsg .btn{min-height:36px;margin-left:8px}
+.alist{list-style:none;margin:10px 0;padding:0}
+.alist li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.alist li>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.alist .muted{font-size:13px}
+.alist li .btn{flex:none}
+.abtns{display:flex;flex-wrap:wrap;gap:8px}
 .tuex{margin:12px 0;font-size:13px}.tuex p{margin:4px 0}.tuex code{font-size:12px}
 #tuCopy{margin-top:4px}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
@@ -345,6 +355,26 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
    <button id="tuCopy" class="btn" type="button">Copia il riepilogo</button>
    <p id="tuCopied" class="muted" role="status"></p>
   </details>
+  <div id="assenti">
+  <details class="card panel" data-k="assenti">
+   <summary><h3 class="ch" id="h-assenti" tabindex="-1">Mezzi assenti dal feed</h3><span class="psum" id="ps-assenti"></span></summary>
+   <p class="muted">Per segnalare a TEP i mezzi in servizio che non trasmettono la posizione. Le segnalazioni restano solo in questo browser e non vengono inviate: per girarle a TEP usa l'esportazione o la copia.</p>
+   <form id="assForm" class="aform" novalidate>
+    <label for="assLabel">Matricola</label>
+    <input id="assLabel" type="text" inputmode="numeric" autocomplete="off" aria-describedby="assLabelErr" aria-required="true">
+    <p id="assLabelErr" class="ferr" hidden></p>
+    <label for="assLine">Linea</label>
+    <select id="assLine"><option value="">Non indicata</option></select>
+    <label for="assNote">Note</label>
+    <input id="assNote" type="text" autocomplete="off" placeholder="Per esempio fermata o direzione">
+    <label class="switch"><input type="checkbox" id="assPos" role="switch"><span>Aggiungi la mia posizione</span></label>
+    <button class="btn pri" type="submit" id="assGo">Registra</button>
+   </form>
+   <p id="assMsg" class="amsg" role="status"></p>
+   <ul id="assList" class="alist" aria-label="Segnalazioni"></ul>
+   <div class="abtns"><button id="assCsv" class="btn" type="button">Esporta CSV</button><button id="assCopy" class="btn" type="button">Copia l'elenco</button></div>
+  </details>
+  </div>
   <details class="card panel" data-k="imp">
    <summary><h3 class="ch">Impostazioni ed esportazione</h3><span class="psum" id="ps-imp"></span></summary>
    <div class="form">
@@ -392,7 +422,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TABS=['mappa','viaggio','strumenti'];
 /* #dati e #profilo (indirizzi della versione precedente) aprono la scheda Strumenti alla sezione corrispondente */
-const SUB={dati:'strumenti',profilo:'strumenti'};
+const SUB={dati:'strumenti',profilo:'strumenti',assenti:'strumenti'};
 function show(name,focusSub){
   const sub=SUB[name]?name:null;if(sub)name=SUB[name];
   if(!TABS.includes(name))name='mappa';
@@ -702,7 +732,7 @@ function render(){
     if(v.id===selVeh)v.marker.setZIndexOffset(1000);else v.marker.setZIndexOffset(0);
     if(show&&!busLayer.hasLayer(v.marker))busLayer.addLayer(v.marker);
     if(!show&&busLayer.hasLayer(v.marker))busLayer.removeLayer(v.marker)}
-  renderLines();renderList();renderNear();renderDetail();drawTrail();tick();renderData();drawRT()}
+  renderLines();renderList();renderNear();renderDetail();drawTrail();tick();renderData();drawRT();checkAss()}
 
 function tick(){
   if(lastErr&&!lastOk){setStatus('err','Feed non raggiungibile');return}
@@ -835,6 +865,80 @@ function renderTU(){
     `con matricola: ${pct(withLab.length,us.length)}`,`matricole presenti fra le posizioni: ${withLab.length?pct(labMatch.length,withLab.length):'—'}`,
     `aggiornamenti per fermata: ${stu.length}, con ritardo: ${pct(withDelay.length,stu.length)}`,`corse con sola route_id: ${routeOnly}`,
     `esempi trip_id feed: ${feedIds.slice(0,3).join(', ')||'—'}`,`esempi trip_id non trovati: ${miss.slice(0,3).join(', ')||'—'}`,`esempi trip_id orari: ${staticIds.slice(0,3).join(', ')||'—'}`].join('\n')}
+
+/* segnalazioni di mezzi assenti dal feed: restano nel browser; dopo la registrazione si controlla
+   per ASSWIN secondi, a ogni lettura, se la matricola compare fra le posizioni */
+const ASSWIN=900;
+let ASS=(()=>{try{const a=JSON.parse(store.get('assenti','[]'));return Array.isArray(a)?a:[]}catch(e){return[]}})(),assUndo=null;
+const assSave=()=>store.set('assenti',JSON.stringify(ASS));
+const hm=t=>new Date(t*1000).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+const fmtDT=t=>new Date(t*1000).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+function fillAssLines(){
+  const sel=$('assLine'),last=store.get('assLine','');
+  sel.innerHTML='<option value="">Non indicata</option>'+[...ST.routes.values()].sort((a,b)=>nat(a.short,b.short))
+    .map(r=>`<option value="${esc(r.id)}"${r.id===last?' selected':''}>${esc(r.short)}${r.long?' · '+esc(r.long):''}</option>`).join('')}
+function assOutcome(a){
+  if(a.appeared)return `comparso nel feed alle ${hm(a.appeared)}`;
+  if(a.inVP)return 'già presente nel feed alla registrazione';
+  return now()-a.t<ASSWIN?'assente, controllo in corso':'assente';}
+function renderAss(){
+  $('ps-assenti').textContent=ASS.length?`${ASS.length} ${ASS.length===1?'segnalazione':'segnalazioni'}`:'';
+  $('assList').innerHTML=ASS.length?ASS.slice().sort((a,b)=>b.t-a.t||(a.id<b.id?1:-1)).map(a=>`<li><div><strong>${esc(fmtDT(a.t))} · ${a.line?'linea '+esc(a.line)+' · ':''}mezzo ${esc(a.label)}</strong>
+    <span class="muted">${esc(assOutcome(a))}${a.inTU?' · con previsioni in trip_updates':''}${a.lat!=null?` · <a href="https://www.openstreetmap.org/?mlat=${a.lat.toFixed(5)}&mlon=${a.lon.toFixed(5)}#map=18/${a.lat.toFixed(5)}/${a.lon.toFixed(5)}">posizione</a> (± ${Math.round(a.acc)} m)`:''}${a.note?' · '+esc(a.note):''}</span></div>
+    <button class="btn" type="button" data-del="${esc(a.id)}" aria-label="Elimina la segnalazione del mezzo ${esc(a.label)} del ${esc(fmtDT(a.t))}">Elimina</button></li>`).join('')
+    :'<li class="empty">Nessuna segnalazione.</li>';
+  $('assCsv').disabled=$('assCopy').disabled=!ASS.length}
+function checkAss(){
+  if(!lastOk)return;let ch=false;const t=now();
+  for(const a of ASS)if(!a.appeared&&!a.inVP&&t-a.t<ASSWIN&&V.has(a.label)){a.appeared=Math.round(t);ch=true}
+  if(ch)assSave();
+  if(!$('p-strumenti').hidden)renderAss()}
+const posOnce=()=>new Promise((ok,ko)=>{
+  if(!('geolocation' in navigator)||!window.isSecureContext)return ko(Error('posizione non disponibile su questa pagina'));
+  navigator.geolocation.getCurrentPosition(p=>ok(p.coords),e=>ko(Error(e.code===1?'permesso negato':'posizione non rilevata')),{enableHighAccuracy:true,timeout:15000,maximumAge:30000})});
+$('assPos').checked=store.get('assPos','0')==='1';
+$('assPos').addEventListener('change',()=>store.set('assPos',$('assPos').checked?'1':'0'));
+$('assLine').addEventListener('change',()=>store.set('assLine',$('assLine').value));
+$('assLabel').addEventListener('input',()=>{$('assLabel').setAttribute('aria-invalid','false');$('assLabelErr').hidden=true});
+$('assForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const label=$('assLabel').value.trim();
+  if(!/^[A-Za-z0-9-]{2,10}$/.test(label)){$('assLabel').setAttribute('aria-invalid','true');$('assLabelErr').hidden=false;
+    $('assLabelErr').textContent=label?'La matricola è fatta di cifre, per esempio 1718.':'Scrivi la matricola del mezzo, di solito un numero di quattro cifre.';$('assLabel').focus();return}
+  const rid=$('assLine').value,v=V.get(label);
+  const a={id:Date.now().toString(36),t:Math.round(now()),label,route:rid,line:rid?route(rid).short:'',note:$('assNote').value.trim(),
+    fed:!!lastOk,inVP:lastOk?!!v:null,inTU:lastOk?TUv.has(label):null,appeared:null,lat:null,lon:null,acc:null};
+  $('assGo').disabled=true;let posMsg='';
+  if($('assPos').checked){$('assMsg').textContent='Rilevo la posizione…';
+    try{const c=await posOnce();a.lat=c.latitude;a.lon=c.longitude;a.acc=c.accuracy}catch(err){posMsg=` Posizione non salvata: ${err.message}.`}}
+  ASS.push(a);assSave();$('assGo').disabled=false;$('assLabel').value='';$('assNote').value='';
+  $('assMsg').textContent=(!lastOk?`Segnalazione del mezzo ${label} salvata. Il feed non è ancora stato letto: controllo appena arriva.`
+    :v?`Segnalazione salvata, ma il mezzo ${label} è nel feed: linea ${route(v.route).short}, posizione di ${ago(now()-v.ts)}.`
+    :`Segnalazione salvata: il mezzo ${label} non compare fra le posizioni${a.inTU?', ma ha previsioni':' né fra le previsioni'}. Per 15 minuti controllo se compare.`)+posMsg;
+  renderAss()});
+$('assList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-del]');if(!b)return;
+  const i=ASS.findIndex(a=>a.id===b.dataset.del);if(i<0)return;
+  const [gone]=ASS.splice(i,1);assSave();renderAss();clearTimeout(assUndo?.t);
+  $('assMsg').innerHTML='Segnalazione eliminata. <button class="btn" type="button" id="assUndo">Annulla</button>';
+  assUndo={a:gone,t:setTimeout(()=>{if($('assUndo'))$('assMsg').textContent='';assUndo=null},8000)};
+  $('assUndo').focus();
+  $('assUndo').addEventListener('click',()=>{clearTimeout(assUndo.t);ASS.push(assUndo.a);assSave();assUndo=null;renderAss();$('assMsg').textContent='Segnalazione ripristinata.';$('assLabel').focus()})});
+const assRows=()=>ASS.slice().sort((a,b)=>a.t-b.t||(a.id<b.id?-1:1)).map(a=>{const d=new Date(a.t*1000);
+  return {data:d.toLocaleDateString('it-IT'),ora:d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}),linea:a.line,matricola:a.label,
+    nel_feed_alla_segnalazione:a.inVP==null?'feed non letto':a.inVP?'sì':'no',previsioni:a.inTU==null?'':a.inTU?'sì':'no',
+    comparso_alle:a.appeared?hm(a.appeared):'',lat:a.lat!=null?a.lat.toFixed(6):'',lon:a.lon!=null?a.lon.toFixed(6):'',precisione_m:a.acc!=null?Math.round(a.acc):'',note:a.note}});
+$('assCsv').addEventListener('click',()=>{
+  const rows=assRows(),h=Object.keys(rows[0]||{data:''});
+  const q=x=>/[",;\n]/.test(String(x))?'"'+String(x).replace(/"/g,'""')+'"':x;
+  const blob=new Blob([[h.join(','),...rows.map(r=>h.map(k=>q(r[k])).join(','))].join('\n')+'\n'],{type:'text/csv'});
+  const el=document.createElement('a');el.href=URL.createObjectURL(blob);el.download='tep_mezzi_assenti_'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(el);el.click();el.remove();setTimeout(()=>URL.revokeObjectURL(el.href),5000)});
+$('assCopy').addEventListener('click',async()=>{
+  const txt=['Mezzi TEP assenti dal feed GTFS-Realtime (segnalazioni di Tap4Bus)',...assRows().map(r=>
+    `${r.data} ${r.ora}${r.linea?', linea '+r.linea:''}, matricola ${r.matricola}: ${r.nel_feed_alla_segnalazione==='sì'?'presente nel feed':'assente dalle posizioni'}${r.comparso_alle?', comparso alle '+r.comparso_alle:''}${r.lat?`, posizione ${r.lat},${r.lon} (± ${r.precisione_m} m)`:''}${r.note?', '+r.note:''}`)].join('\n');
+  try{await navigator.clipboard.writeText(txt);$('assMsg').textContent='Elenco copiato.'}catch(e){$('assMsg').textContent='Copia non riuscita: usa l\'esportazione CSV.'}});
+renderAss();
 $('tuCopy').addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(TUSUM);$('tuCopied').textContent='Riepilogo copiato.'}
   catch(e){$('tuCopied').textContent='Copia non riuscita: seleziona il testo dei riquadri a mano.'}});
@@ -1367,7 +1471,7 @@ async function start(){
   clearTimeout(timer);staticErr=null;lastOk=0;lastErr=null;firstFit=true;
   for(const v of V.values())busLayer.removeLayer(v.marker);V.clear();shapeLayer.clearLayers();
   setStatus('load','Scarico gli orari statici…');
-  try{await loadStatic();fillStops()}catch(e){staticErr=e}
+  try{await loadStatic();fillStops();fillAssLines()}catch(e){staticErr=e}
   renderLines();poll()}
 start();
 }

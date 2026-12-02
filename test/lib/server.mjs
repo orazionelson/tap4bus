@@ -18,6 +18,8 @@ function vehicles(step) {
     { label: '1586', route: '7', ...near('S1', step ? 0.002 : 0, step ? 0.001 : 0), bearing: 0, speed: 0, stop: 'S1' },
     { label: '4404', route: '7', ...near(step ? 'S2' : 'S3', -0.0003), bearing: 100, speed: 5, stop: step ? 'S2' : 'S3' },
   ];
+  // mezzo che compare solo dalla seconda lettura, per la verifica delle segnalazioni
+  if (step) v.push({ label: '7777', route: '21', ...near('S4', 0.0005), bearing: 10, stop: 'S4' });
   for (let k = 0; k < 12; k++) v.push({ label: String(300 + k), route: '21', lat: 44.79 - k * 0.002, lon: 10.33 - k * 0.0005, bearing: 200, stop: 'S2' });
   return v.map((x, i) => ({ ...x, id: String(1000001 + (i + step) % v.length) }));
 }

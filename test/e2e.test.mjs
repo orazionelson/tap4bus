@@ -189,7 +189,7 @@ test('strumenti: verifica di trip_updates.pb', async t => {
   assert.match(await p.textContent('#tuEx'), /non trovati negli orari: XYZ-123/);
   // pannelli espandibili: stato aperto, gli altri chiusi con un riepilogo; l'apertura viene ricordata
   const open_ = () => p.$$eval('details.panel', n => Object.fromEntries(n.map(d => [d.dataset.k, d.open])));
-  assert.deepEqual(await open_(), { stato: true, tu: false, imp: false, mezzi: false, calc: false });
+  assert.deepEqual(await open_(), { stato: true, tu: false, assenti: false, imp: false, mezzi: false, calc: false });
   assert.equal(await p.$$eval('details.panel details.panel', n => n.length), 0, 'pannelli non annidati');
   assert.match(await p.textContent('#ps-tu'), /^4 corse · 2 con trip_id · 7 ritardi$/);
   await p.click('details[data-k="tu"] > summary');
@@ -198,6 +198,39 @@ test('strumenti: verifica di trip_updates.pb', async t => {
   assert.equal((await open_()).tu, true, 'pannello riaperto dopo il ricaricamento');
   await p.goto(server.url + '#profilo'); await p.waitForTimeout(200);
   assert.equal((await open_()).calc, true, '#profilo apre il calcolatore');
+});
+
+test('strumenti: segnalazione dei mezzi assenti', async t => {
+  const { p } = await open(t, { hash: '#assenti' });
+  assert.equal(await p.$eval('details[data-k="assenti"]', d => d.open), true, '#assenti apre il pannello');
+  await p.waitForFunction(() => document.querySelectorAll('#assLine option').length > 1);
+  await p.click('#assGo');
+  assert.equal(await p.getAttribute('#assLabel', 'aria-invalid'), 'true');
+  assert.equal(await focused(p), 'assLabel');
+  await p.fill('#assLabel', '1718'); await p.selectOption('#assLine', '7'); await p.click('#assGo');
+  assert.match(await p.textContent('#assMsg'), /il mezzo 1718 non compare fra le posizioni né fra le previsioni/);
+  await p.fill('#assLabel', '5110'); await p.click('#assGo');
+  assert.match(await p.textContent('#assMsg'), /il mezzo 5110 è nel feed: linea 7/);
+  await p.fill('#assLabel', '7777'); await p.click('#assGo');
+  assert.match(await p.textContent('#ps-assenti'), /3 segnalazioni/);
+  // 7777 compare alla seconda lettura: l'ora di comparsa viene annotata
+  server.setStep(1);
+  await p.waitForFunction(() => /mezzo 7777\s*comparso nel feed alle \d\d:\d\d/.test(document.getElementById('assList').textContent), null, { timeout: 15000 });
+  assert.match(await p.textContent('#assList'), /linea 7 · mezzo 1718\s*assente, controllo in corso/);
+  // eliminazione e annullamento
+  await p.click('[data-del] >> nth=0');
+  assert.match(await p.textContent('#ps-assenti'), /2 segnalazioni/);
+  await p.click('#assUndo');
+  assert.match(await p.textContent('#ps-assenti'), /3 segnalazioni/);
+  // esportazione e memoria dopo il ricaricamento
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#assCsv')]);
+  const csv = fs.readFileSync(await dl.path(), 'utf8').trim().split('\n');
+  assert.equal(csv[0], 'data,ora,linea,matricola,nel_feed_alla_segnalazione,previsioni,comparso_alle,lat,lon,precisione_m,note');
+  assert.equal(csv.length, 4);
+  assert.match(csv[1], /,7,1718,no,no,,/, 'in ordine di registrazione');
+  assert.match(csv[2], /,7,5110,sì,sì,,/);
+  await p.reload(); await p.waitForSelector('#vehicles li button', { state: 'attached' });
+  assert.match(await p.textContent('#ps-assenti'), /3 segnalazioni/);
 });
 
 test('telefono: inquadrature con mappe visibili e pannello del dettaglio', async t => {
