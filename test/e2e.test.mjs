@@ -96,6 +96,20 @@ test('dettaglio del mezzo: testi, focus ed Esc', async t => {
   assert.match((await texts(p, '#detail'))[0], /Diretto a .*3 min di ritardo/);
 });
 
+test('barra delle schede fissa sul telefono, senza coprire ciò che riceve il focus', async t => {
+  const { p } = await open(t, { width: 390, height: 700 });
+  await p.click('#tab-strumenti');
+  await p.evaluate(() => window.scrollTo(0, 900));
+  assert.ok(await p.evaluate(() => scrollY) > 0, 'la pagina scorre');
+  assert.equal(await p.$eval('.tabs', e => e.getBoundingClientRect().top), 0);
+  // un elemento che riceve il focus da tastiera resta sotto la barra
+  await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await p.focus('#p-strumenti details summary');
+  const { top, bar } = await p.evaluate(() => ({ top: document.activeElement.getBoundingClientRect().top, bar: document.querySelector('.tabs').getBoundingClientRect().bottom }));
+  assert.ok(top >= bar, `elemento a ${top}, barra fino a ${bar}`);
+  assert.equal(await p.textContent('.brand'), 'Tap4Busalfa');
+});
+
 test('anomalie: mezzi fermi lontano dai capolinea, pulsante sulla mappa e filtro per linea', async t => {
   const { p } = await open(t);
   assert.match(await p.textContent('#anom'), /^Nessuna anomalia in questo momento\.Le soste lunghe .*servono almeno 10 minuti\.$/);

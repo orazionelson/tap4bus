@@ -15,16 +15,19 @@ COLOUR  nero e bianco, una fascia menta per lo stato; i colori di linea vengono 
 TYPE    Space Grotesk per numeri di linea e titoli, Inter per il testo
 LAYOUT  barra delle schede in alto; nella mappa pannello a sinistra, sotto 760px mappa sopra e pannello sotto
 */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0f12);--ink:light-dark(#14171c,#eef1f4);--muted:light-dark(#5d6672,#9aa4b0);--line:light-dark(#e3e6ea,#262b31);--soft:light-dark(#f4f6f8,#171b20);--mint:#b8f5d0;--band:light-dark(#b8f5d0,#0d0f12);--bandInk:light-dark(#0c2a1b,#b8f5d0);--edge:light-dark(#8a949e,#6b7580);--late:light-dark(#c5221f,#ff8a80);--early:light-dark(#1a7f37,#5bd17f);--focus:light-dark(#0f7a39,#5bd17f);--warn:light-dark(#b45309,#fbbf24);--tabs:52px}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0f12);--ink:light-dark(#14171c,#eef1f4);--muted:light-dark(#5d6672,#9aa4b0);--line:light-dark(#e3e6ea,#262b31);--soft:light-dark(#f4f6f8,#171b20);--mint:#b8f5d0;--band:light-dark(#b8f5d0,#0d0f12);--bandInk:light-dark(#0c2a1b,#b8f5d0);--edge:light-dark(#8a949e,#6b7580);--late:light-dark(#c5221f,#ff8a80);--early:light-dark(#1a7f37,#5bd17f);--focus:light-dark(#0f7a39,#5bd17f);--warn:light-dark(#b45309,#fbbf24);--pblue:#0F206C;--pyellow:#FFD500;--tabs:52px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
+html{height:100%}
+body{min-height:100%}
+/* la barra delle schede resta fissa: ciò che riceve il focus o a cui si scorre non deve finirle sotto (WCAG 2.4.11) */
+html{scroll-padding-top:calc(var(--tabs) + 8px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1}
 h1{font-size:24px;font-weight:700;text-wrap:balance}
 h2{font-size:15px;font-weight:700;margin-bottom:8px}
 h3{font-size:13px;font-weight:700;margin:14px 0 6px;color:var(--muted)}
-.tabs{display:flex;align-items:center;gap:2px;height:var(--tabs);padding:0 12px;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto;scrollbar-width:none}
+.tabs{position:sticky;top:0;z-index:1100;display:flex;align-items:center;gap:2px;height:var(--tabs);padding:0 12px;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto;scrollbar-width:none}
 .brand,.tab,.tablist{flex:none}
 .tablist{display:flex;height:100%}
 .sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
@@ -36,8 +39,9 @@ h3{font-size:13px;font-weight:700;margin:14px 0 6px;color:var(--muted)}
 .subnav a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid var(--edge);border-radius:20px;color:inherit;text-decoration:none;font-weight:600;font-size:14px}
 .subnav a:hover{background:var(--soft)}
 .credits{margin-top:32px}
-.brand{font:700 18px "Space Grotesk",sans-serif;margin-right:14px;white-space:nowrap}
-.brand small{font:600 11px Inter,sans-serif;color:#0c2a1b;background:var(--mint);border-radius:10px;padding:2px 7px;margin-left:6px;vertical-align:middle}
+.brand{font:700 18px/1 "Space Grotesk",sans-serif;margin-right:14px;white-space:nowrap;background:var(--pblue);color:#fff;padding:6px 10px;border-radius:8px}
+.brand i{font-style:normal;color:var(--pyellow)}
+.brand small{font:600 11px Inter,sans-serif;color:var(--pblue);background:var(--pyellow);border-radius:10px;padding:2px 7px;margin-left:6px;vertical-align:middle}
 .tab{all:unset;box-sizing:border-box;cursor:pointer;height:var(--tabs);padding:0 14px;display:inline-flex;align-items:center;font:600 14px Inter,sans-serif;color:var(--muted);border-bottom:3px solid transparent;white-space:nowrap}
 .tab:hover{color:var(--ink)}
 .tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
@@ -265,7 +269,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
 <body>
 <h1 class="sr">Tap4Bus, i bus di Parma in tempo reale</h1>
 <nav class="tabs" aria-label="Sezioni">
- <span class="brand" aria-hidden="true">Tap4Bus<small>alfa</small></span>
+ <span class="brand" aria-hidden="true">Tap<i>4</i>Bus<small>alfa</small></span>
  <div role="tablist" class="tablist" aria-label="Sezioni">
   <button class="tab" role="tab" id="tab-mappa" aria-controls="p-mappa" aria-selected="true" data-tab="mappa">Mappa</button>
   <button class="tab" role="tab" id="tab-viaggio" aria-controls="p-viaggio" aria-selected="false" tabindex="-1" data-tab="viaggio">Viaggio</button>
