@@ -81,6 +81,18 @@ test('CSV con virgolette raddoppiate e righe CRLF', () => {
 
 test('distanza', () => assert.ok(Math.abs(haversine(44.8, 10.3, 44.81, 10.3) - 1111.95) < 1));
 
+test('sosta: posizioni entro 30 m, vuoti nel feed e partenza', () => {
+  const { stillFor } = globalThis.TEP;
+  const at = (t, dLat = 0) => ({ t, lat: 44.8 + dLat, lon: 10.33 });
+  // in marcia fino a t=120, poi fermo con piccoli scarti del GPS (circa 11 m)
+  const h = [at(0, -0.01), at(60, -0.005), ...Array.from({ length: 13 }, (_, i) => at(120 + i * 60, (i % 3 - 1) * 0.0001))];
+  assert.deepEqual(stillFor(h), { dur: 720, min: false });
+  assert.deepEqual(stillFor(h.slice(2)), { dur: 720, min: true }, 'fermo già alla prima posizione registrata');
+  assert.deepEqual(stillFor([at(0), at(400), at(460)]), { dur: 60, min: true }, 'un vuoto oltre 5 minuti interrompe la serie');
+  assert.deepEqual(stillFor([...h, at(900, 0.001)]), { dur: 0, min: false }, 'spostato di oltre 30 m');
+  assert.deepEqual(stillFor([]), { dur: 0, min: false });
+});
+
 // ritaglio del percorso di una corsa fra fermata di salita e di discesa
 const src = html.slice(html.indexOf('function shapeSlice('), html.indexOf('function drawJourney(){'));
 const ST = { shapes: new Map(), trips: new Map() };

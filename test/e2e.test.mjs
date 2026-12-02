@@ -28,7 +28,7 @@ const PHOTON = { features: [
 
 /** apre la pagina in un contesto nuovo; restituisce la pagina, gli errori JS e le chiamate a Photon e Nominatim */
 async function open(t, { width = 1280, height = 800, hash = '', step = 0 } = {}) {
-  server.setStep(step);
+  server.setStep(step); server.setShift(0); server.setStale(false);
   const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'Europe/Rome', locale: 'it-IT' });
   t.after(() => ctx.close());
   // localStorage vuoto all'apertura della scheda, conservato nei ricaricamenti; lettura del feed ogni 2 s
@@ -94,6 +94,41 @@ test('dettaglio del mezzo: testi, focus ed Esc', async t => {
   assert.equal(await focused(p), '1753', 'il focus torna alla voce dell\'elenco');
   await p.click('[data-v="5110"]');
   assert.match((await texts(p, '#detail'))[0], /Diretto a .*3 min di ritardo/);
+});
+
+test('anomalie: mezzi fermi lontano dai capolinea, pulsante sulla mappa e filtro per linea', async t => {
+  const { p } = await open(t);
+  assert.match(await p.textContent('#anom'), /^Nessuna anomalia in questo momento\.Le soste lunghe .*servono almeno 10 minuti\.$/);
+  assert.equal(await p.$eval('#anomBtn', e => e.hidden), true, 'pulsante nascosto senza anomalie');
+  await p.waitForFunction(() => /verso Campus/.test(document.querySelector('[data-v="300"]')?.textContent || ''), null, { timeout: 20000 });
+  // undici minuti di feed in pochi secondi, a passi minori di 5 minuti perché la serie di posizioni resti continua
+  for (const s of [200, 400, 600, 660]) { server.setShift(s); await p.waitForTimeout(2500) }
+  await p.waitForFunction(() => !document.getElementById('anomBtn').hidden, null, { timeout: 10000 });
+  assert.equal(await p.textContent('#anomBtn'), '!12 anomalie');
+  assert.equal(await p.getAttribute('#anomBtn', 'aria-label'), "12 anomalie, vai all'elenco delle anomalie");
+  const cards = await p.$$eval('#anom .acard', n => n.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
+  assert.equal(cards.length, 12, 'i mezzi della linea 7 sono ai capolinea e non contano');
+  assert.match(cards[0], /^! Linea 21 · mezzo 3\d\d Fermo da almeno 1\d minuti vicino alla fermata Barriera Repubblica verso Campus Mostra sulla mappa$/);
+  assert.match(await p.textContent('#anom'), /^Mezzi in servizio lontano dai capolinea, fermi da almeno 10 minuti o con la posizione non aggiornata da più di 5 minuti\./);
+  assert.match(await p.textContent('#live'), /Anomalia: linea 21, mezzo 3\d\d, fermo da almeno 1\d minuti\./);
+  assert.equal(await p.$$eval('.m .wb', n => n.length), 12, 'punto esclamativo sugli indicatori');
+  assert.match(await p.textContent('[data-v="300"]'), /Fermo da almeno 1\d minuti/);
+  assert.match(await p.getAttribute('[data-v="300"]', 'aria-label'), /, fermo da almeno 1\d minuti$/);
+  // localizzatore bloccato: si segnala subito, senza attendere la sosta di 10 minuti
+  server.setStale(true);
+  await p.waitForFunction(() => /^!13 anomalie$/.test(document.getElementById('anomBtn').textContent), null, { timeout: 10000 });
+  const last = await p.$eval('#anom .acard:last-child', x => x.innerText.replace(/\s+/g, ' ').trim());
+  assert.equal(last, "! Linea 21 · mezzo 8888 Posizione non aggiornata da 6 minuti, l'ultima era vicino alla fermata Barriera Repubblica verso Campus Mostra sulla mappa");
+  assert.match(await p.textContent('#live'), /Anomalia: linea 21, mezzo 8888, posizione non aggiornata da 6 minuti\./);
+  await p.click('#anomBtn');
+  assert.equal(await focused(p), 'h-anom');
+  await p.click('#anom [data-av="300"]');
+  assert.equal(await focused(p), 'dTitle');
+  assert.match((await texts(p, '#detail'))[0], /Anomalia\s*Fermo da almeno 1\d minuti/);
+  await p.keyboard.press('Escape');
+  await p.click('#lines [data-r="7"]');
+  assert.match(await p.textContent('#anom'), /^Nessuna anomalia sulla linea 7 in questo momento\./);
+  assert.equal(await p.$eval('#anomBtn', e => e.hidden), true);
 });
 
 test('schede: tastiera e indirizzi delle versioni precedenti', async t => {

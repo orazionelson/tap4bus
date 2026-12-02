@@ -15,7 +15,7 @@ COLOUR  nero e bianco, una fascia menta per lo stato; i colori di linea vengono 
 TYPE    Space Grotesk per numeri di linea e titoli, Inter per il testo
 LAYOUT  barra delle schede in alto; nella mappa pannello a sinistra, sotto 760px mappa sopra e pannello sotto
 */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0f12);--ink:light-dark(#14171c,#eef1f4);--muted:light-dark(#5d6672,#9aa4b0);--line:light-dark(#e3e6ea,#262b31);--soft:light-dark(#f4f6f8,#171b20);--mint:#b8f5d0;--band:light-dark(#b8f5d0,#0d0f12);--bandInk:light-dark(#0c2a1b,#b8f5d0);--edge:light-dark(#8a949e,#6b7580);--late:light-dark(#c5221f,#ff8a80);--early:light-dark(#1a7f37,#5bd17f);--focus:light-dark(#0f7a39,#5bd17f);--tabs:52px}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0f12);--ink:light-dark(#14171c,#eef1f4);--muted:light-dark(#5d6672,#9aa4b0);--line:light-dark(#e3e6ea,#262b31);--soft:light-dark(#f4f6f8,#171b20);--mint:#b8f5d0;--band:light-dark(#b8f5d0,#0d0f12);--bandInk:light-dark(#0c2a1b,#b8f5d0);--edge:light-dark(#8a949e,#6b7580);--late:light-dark(#c5221f,#ff8a80);--early:light-dark(#1a7f37,#5bd17f);--focus:light-dark(#0f7a39,#5bd17f);--warn:light-dark(#b45309,#fbbf24);--tabs:52px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -116,6 +116,22 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .bus b.s{font-size:9px}
 .bus.sel path{stroke:#14171c;stroke-width:3.5}
 .bus.sel svg{filter:drop-shadow(0 0 0 #fff) drop-shadow(0 0 2px #fff) drop-shadow(0 2px 6px rgba(0,0,0,.5))}
+.bus .wb{position:absolute;right:-1px;top:-1px;z-index:2;width:17px;height:17px;border-radius:50%;background:#c2410c;color:#fff;border:1.5px solid #fff;box-sizing:border-box;display:grid;place-items:center;font:800 11px/1 Inter,sans-serif;font-style:normal}
+/* anomalie: icona di avviso, testo nell'elenco e nel dettaglio, schede della sezione */
+.wi{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#c2410c;color:#fff;font:800 13px/1 Inter,sans-serif;font-style:normal}
+.vlist .still{color:var(--warn);font-size:13px;font-weight:600}
+.vlist .still .wi{width:15px;height:15px;font-size:10px;vertical-align:-2px;margin-right:4px}
+.kv .still dd{color:var(--warn)}
+#anom p{margin:6px 0 0}
+#h-anom{scroll-margin-top:12px}
+.acards{list-style:none;margin:8px 0 0;padding:0}
+.acard{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.acard .wi{margin-top:1px}
+.acard h3{margin:0;font-size:15px;color:var(--ink);line-height:1.25}
+.acard p{margin:2px 0 0}
+.acard .btn{margin-top:8px}
+.mapbtn[hidden]{display:none}
+.mapbtn.anombtn{width:auto;padding:0 14px 0 10px}
 .leaflet-container{font:inherit}
 /* schede Dati e Profilo */
 .page{max-width:1120px;margin:0 auto;padding:22px 18px 48px}
@@ -284,6 +300,10 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
    <div id="nearBox" hidden><h3 id="h-near">Bus vicino a te</h3><ul id="near" class="vlist"></ul></div>
   </section>
   <section id="detail" class="block detail" hidden></section>
+  <section id="anomSec" class="block" aria-labelledby="h-anom">
+   <h2 id="h-anom" tabindex="-1">Anomalie</h2>
+   <div id="anom"></div>
+  </section>
   <section class="block">
    <h2 id="listTitle">Mezzi in servizio</h2>
    <ul id="vehicles" class="vlist"></ul>
@@ -546,7 +566,15 @@ function buildStatic(F){
   for(const [id,a] of tmp){a.sort((x,y)=>x[0]-y[0]);shapes.set(id,a.map(x=>[x[1],x[2]]))}
   return{routes,trips,stops,shapes,routeShapes}}
 const haversine=(a,b,c,d)=>{const R=6371008.8,r=Math.PI/180,x=Math.sin((c-a)*r/2),y=Math.sin((d-b)*r/2);return 2*R*Math.asin(Math.sqrt(x*x+Math.cos(a*r)*Math.cos(c*r)*y*y))};
-globalThis.TEP={decodeFeed,readZip,table,splitLine,buildStatic,haversine};
+/* da quanto tempo un mezzo è fermo: si risale dall'ultima posizione finché le precedenti restano entro r metri da essa.
+   Un vuoto di oltre gap secondi fra due posizioni interrompe la serie; min indica che la sosta può essere cominciata prima
+   (fermo già alla prima posizione registrata, o prima del vuoto) */
+function stillFor(h,r=30,gap=300){
+  const n=h.length;if(!n)return{dur:0,min:false};
+  const z=h[n-1];let i=n-1;
+  while(i>0&&h[i].t-h[i-1].t<=gap&&haversine(z.lat,z.lon,h[i-1].lat,h[i-1].lon)<=r)i--;
+  return{dur:z.t-h[i].t,min:i===0||h[i].t-h[i-1].t>gap}}
+globalThis.TEP={decodeFeed,readZip,table,splitLine,buildStatic,haversine,stillFor};
 })();
 </script>
 <script>
@@ -560,6 +588,7 @@ const slash=s=>s.endsWith('/')?s:s+'/';
 let base=slash(store.get('base',isLocal?'/tep/':DIRECT)),every=+store.get('every','15');
 let ST={routes:new Map(),trips:new Map(),stops:new Map(),shapes:new Map(),routeShapes:new Map()},staticErr=null;
 const V=new Map(),HIST=new Map(),TUt=new Map(),TUv=new Map();
+let ANOM=new Map();
 /* linee selezionate: una sola, oppure fino a 3 con l'interruttore "Più linee"; la scelta resta salvata sul dispositivo */
 const MAXL=3;
 let RSEL=new Set((()=>{try{const a=JSON.parse(store.get('lines','[]'));return Array.isArray(a)?a.map(String).slice(0,MAXL):[]}catch(e){return[]}})()),MULTI=store.get('multi','0')==='1';
@@ -727,7 +756,7 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function moveTo(v,lat,lon){
   v.lat=lat;v.lon=lon;
   if(!v.marker){v.marker=L.marker([lat,lon],{icon:icon(v),keyboard:false,riseOnHover:true});v.iconKey=key(v);
-    v.marker.bindTooltip(()=>esc(`Linea ${route(v.route).short} · ${title(v)} · mezzo ${v.label}`),{direction:'top',offset:[0,-18]});
+    v.marker.bindTooltip(()=>esc(`Linea ${route(v.route).short} · ${title(v)} · mezzo ${v.label}${ANOM.has(v.id)?' · '+anomTxt(ANOM.get(v.id)).toLowerCase():''}`),{direction:'top',offset:[0,-18]});
     v.marker.on('click',()=>selectVehicle(v.id));return}
   const from=v.marker.getLatLng();
   if(reduce||(from.lat===lat&&from.lng===lon)){v.marker.setLatLng([lat,lon]);return}
@@ -736,19 +765,20 @@ function step(t){
   for(const v of anim){const k=Math.min(1,(t-v.t0)/1200),e=k*(2-k);
     v.marker.setLatLng([v.from[0]+(v.lat-v.from[0])*e,v.from[1]+(v.lon-v.from[1])*e]);if(k>=1)anim.delete(v)}
   raf=anim.size?requestAnimationFrame(step):0}
-const key=v=>[v.route,v.bearing==null?'':Math.round(v.bearing/5),v.id===selVeh].join('|');
+const key=v=>[v.route,v.bearing==null?'':Math.round(v.bearing/5),v.id===selVeh,ANOM.has(v.id)].join('|');
 function icon(v){const r=route(v.route),s=String(r.short);
   return L.divIcon({className:'',iconSize:[40,40],iconAnchor:[20,20],
-    html:`<div class="bus${v.id===selVeh?' sel':''}" style="${sty(r)}"><svg viewBox="0 3 40 40" aria-hidden="true"${v.bearing!=null?` style="transform:rotate(${Math.round(v.bearing)}deg)"`:''}><path d="${v.bearing!=null?'M20 1.5 L29.9 16.2 A12 12 0 1 1 10.1 16.2 Z':'M32 23 A12 12 0 1 1 8 23 A12 12 0 1 1 32 23 Z'}"/></svg><b class="${s.length>3?'s':''}">${esc(s.slice(0,5))}</b></div>`})}
+    html:`<div class="bus${v.id===selVeh?' sel':''}" style="${sty(r)}"><svg viewBox="0 3 40 40" aria-hidden="true"${v.bearing!=null?` style="transform:rotate(${Math.round(v.bearing)}deg)"`:''}><path d="${v.bearing!=null?'M20 1.5 L29.9 16.2 A12 12 0 1 1 10.1 16.2 Z':'M32 23 A12 12 0 1 1 8 23 A12 12 0 1 1 32 23 Z'}"/></svg><b class="${s.length>3?'s':''}">${esc(s.slice(0,5))}</b>${ANOM.has(v.id)?'<i class="wb">!</i>':''}</div>`})}
 
 function render(){
+  ANOM=findAnom();
   for(const v of V.values()){
     const show=inSel(v);
     const k=key(v);if(k!==v.iconKey){v.marker.setIcon(icon(v));v.iconKey=k}
     if(v.id===selVeh)v.marker.setZIndexOffset(1000);else v.marker.setZIndexOffset(0);
     if(show&&!busLayer.hasLayer(v.marker))busLayer.addLayer(v.marker);
     if(!show&&busLayer.hasLayer(v.marker))busLayer.removeLayer(v.marker)}
-  renderLines();renderList();renderNear();renderDetail();drawTrail();tick();renderData();drawRT();checkAss()}
+  renderLines();renderAnom();renderList();renderNear();renderDetail();drawTrail();tick();renderData();drawRT();checkAss()}
 
 function tick(){
   if(lastErr&&!lastOk){setStatus('err','Feed non raggiungibile');return}
@@ -777,8 +807,8 @@ function renderLines(){
 let showOff=false;
 
 const title=v=>{const r=route(v.route),h=headOf(v);return h?'verso '+h:(r.long||'Linea '+r.short)};
-const vItem=(v,right)=>{const r=route(v.route);
-  return `<li><button type="button" data-v="${esc(v.id)}" aria-current="${v.id===selVeh}" aria-label="${esc('Linea '+r.short+', '+title(v)+', mezzo '+v.label)}"><span class="badge" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><span class="t" aria-hidden="true">${esc(title(v))}<br><span class="muted">Mezzo ${esc(v.label)}</span></span><span class="r">${right}</span></button></li>`};
+const vItem=(v,right)=>{const r=route(v.route),a=ANOM.get(v.id),st=a?anomTxt(a):'';
+  return `<li><button type="button" data-v="${esc(v.id)}" aria-current="${v.id===selVeh}" aria-label="${esc('Linea '+r.short+', '+title(v)+', mezzo '+v.label+(st?', '+st.toLowerCase():''))}"><span class="badge" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><span class="t" aria-hidden="true">${esc(title(v))}<br><span class="muted">Mezzo ${esc(v.label)}</span>${st?`<br><span class="still"><i class="wi">!</i>${esc(st)}</span>`:''}</span><span class="r">${right}</span></button></li>`};
 function renderList(){
   const vs=[...V.values()].filter(inSel).sort((a,b)=>nat(route(a.route).short,route(b.route).short)||nat(a.label,b.label));
   $('listTitle').textContent=RSEL.size?`Mezzi ${RSEL.size===1?'della linea':'delle linee'} ${andList(selNames())}`:'Mezzi in servizio';
@@ -803,6 +833,53 @@ function renderNear(){
   $('near').innerHTML=near.length?near.map(({v,d})=>{const dl=delayOf(tuFor(v));return vItem(v,`${fmtD(d)}<br><span class="${delayCls(dl)}">${dl==null?'':fmtDelay(dl)}</span>`)}).join('')
     :'<li class="empty">Nessun mezzo disponibile.</li>'}
 
+/* anomalie dei mezzi in servizio lontano dai capolinea della loro linea:
+   - fermi da almeno 10 minuti, secondo le posizioni GPS registrate da quando la pagina è aperta
+     (il campo velocità di TEP non scende mai a zero);
+   - posizione non aggiornata da oltre 5 minuti rispetto all'orario del feed, di solito un localizzatore bloccato.
+     Il confronto con l'orario del feed evita segnalazioni quando è tutto il feed a essere in ritardo */
+const STILL_R=30,STILL_MIN=600,STALE=300,TERM_R=150,T0=now();
+let TERM=null,anomSeen=new Set();
+function terminals(){
+  if(TERM||!NET)return TERM;
+  const m=new Map();
+  for(const P of NET.PAT){let a=m.get(P.route);if(!a)m.set(P.route,a=new Set());a.add(P.stops[0]);a.add(P.stops[P.n-1])}
+  return TERM=m}
+function findAnom(){
+  const T=terminals(),out=new Map();if(!T)return out;
+  for(const v of V.values()){
+    const ts=T.get(v.route),h=HIST.get(v.id);if(!ts||!h)continue;
+    const old=feedTs&&v.ts?feedTs-v.ts:0;
+    const a=old>STALE?{kind:'stale',dur:old,min:false}:{kind:'still',...TEP.stillFor(h,STILL_R)};
+    if(a.kind==='still'&&a.dur<STILL_MIN)continue;
+    let atEnd=false;for(const i of ts)if(TEP.haversine(v.lat,v.lon,NET.sLat[i],NET.sLon[i])<=TERM_R){atEnd=true;break}
+    if(!atEnd)out.set(v.id,a)}
+  return out}
+const anomTxt=a=>{const m=Math.floor(a.dur/60),h=Math.floor(m/60);
+  return (a.kind==='stale'?'Posizione non aggiornata da ':'Fermo da ')+(a.min?'almeno ':'')+(h?h+(h===1?' ora':' ore')+(m%60?' e '+m%60+' minuti':''):m+' minuti')};
+function stopNear(v){
+  const st=ST.stops.get(v.stopId);if(st)return st.name;
+  const c=NET?.near(v.lat,v.lon,300)[0];return c?NET.sName[c[0]]:''}
+function renderAnom(){
+  const vs=[...ANOM.keys()].map(id=>V.get(id)).filter(v=>v&&inSel(v)).sort((a,b)=>ANOM.get(b.id).dur-ANOM.get(a.id).dur);
+  const n=vs.length,b=$('anomBtn');
+  if(b){b.hidden=!n;b.innerHTML=`<i class="wi" aria-hidden="true">!</i>${n} ${n===1?'anomalia':'anomalie'}`;
+    b.setAttribute('aria-label',`${n} ${n===1?'anomalia':'anomalie'}, vai all'elenco delle anomalie`)}
+  /* un mezzo che diventa anomalo si annuncia una volta ai lettori di schermo */
+  const fresh=vs.filter(v=>!anomSeen.has(v.id));anomSeen=new Set(ANOM.keys());
+  if(fresh.length&&!$('p-mappa').hidden)$('live').textContent=fresh.map(v=>`Anomalia: linea ${route(v.route).short}, mezzo ${v.label}, ${anomTxt(ANOM.get(v.id)).toLowerCase()}.`).join(' ');
+  if(!n){
+    $('anom').innerHTML=`<p class="empty">Nessuna anomalia${RSEL.size?(RSEL.size===1?' sulla linea ':' sulle linee ')+esc(andList(selNames())):''} in questo momento.</p>`+
+      (now()-T0<STILL_MIN?'<p class="muted">Le soste lunghe si rilevano dalle posizioni ricevute mentre la pagina è aperta, quindi dopo l\'apertura servono almeno 10 minuti.</p>':'');
+    return}
+  $('anom').innerHTML=`<p class="muted">Mezzi in servizio lontano dai capolinea, fermi da almeno 10 minuti o con la posizione non aggiornata da più di 5 minuti. Un mezzo fermo può indicare un guasto, un incidente o traffico bloccato, una posizione non aggiornata di solito un problema del localizzatore. L'app riporta solo il fatto.</p><ul class="acards">${vs.map(v=>{
+    const r=route(v.route),stn=stopNear(v),h=headOf(v),a=ANOM.get(v.id);
+    return `<li class="acard"><i class="wi" aria-hidden="true">!</i><div><h3>Linea ${esc(r.short)} · mezzo ${esc(v.label)}</h3><p>${esc(anomTxt(a))}${stn?(a.kind==='stale'?", l'ultima era vicino alla fermata ":' vicino alla fermata ')+esc(stn):''}</p>${h?`<p class="muted">verso ${esc(h)}</p>`:''}<button class="btn" type="button" data-av="${esc(v.id)}" aria-label="${esc(`Mostra sulla mappa il mezzo ${v.label} della linea ${r.short}`)}">Mostra sulla mappa</button></div></li>`}).join('')}</ul>`}
+$('anom').addEventListener('click',e=>{const b=e.target.closest('[data-av]');if(!b)return;
+  const v=V.get(b.dataset.av);if(!v)return;
+  map.setView([v.lat,v.lon],Math.max(map.getZoom(),16));selectVehicle(v.id,b)});
+function goAnom(){const h=$('h-anom');h.scrollIntoView({block:'start',behavior:reduce?'auto':'smooth'});h.focus({preventScroll:true})}
+
 function renderDetail(){
   const v=V.get(selVeh),box=$('detail');
   if(!v){box.hidden=true;box.innerHTML='';document.body.classList.remove('sheet');return}
@@ -815,6 +892,7 @@ function renderDetail(){
   box.innerHTML=`<div class="grip" aria-hidden="true"></div><div class="dhead"><span class="badge" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><div><h2 id="dTitle" class="dtitle" tabindex="-1"><span class="sr">Linea ${esc(r.short)}, </span>${esc(title(v))}</h2><span class="muted">Mezzo ${esc(v.label)}</span></div><button class="btn x" type="button" id="close" aria-label="Chiudi il dettaglio del mezzo">✕</button></div>
   <dl class="kv">
    <div class="wide"><dt>Dove si trova</dt><dd>${st||v.stopId?esc(stopPhrase(v,st?.name||v.stopId)):'Posizione senza fermata associata'}</dd></div>
+   ${ANOM.has(v.id)?`<div class="wide still"><dt>Anomalia</dt><dd>${esc(anomTxt(ANOM.get(v.id)))}</dd></div>`:''}
    <div><dt>Rispetto all'orario</dt><dd class="${delayCls(d)}">${d==null?'dato non disponibile':fmtDelay(d)}</dd></div>
    <div><dt>Posizione rilevata</dt><dd>${v.ts?hhmm(v.ts)+' ('+ago(now()-v.ts)+')':'—'}</dd></div>
    ${me?`<div><dt>Distanza da te</dt><dd>${fmtD(TEP.haversine(me.lat,me.lon,v.lat,v.lon))}</dd></div>`:''}
@@ -1008,6 +1086,11 @@ const Locate=L.Control.extend({options:{position:'topright'},onAdd(){
   b.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg><span>Bus vicino a me</span>';
   L.DomEvent.disableClickPropagation(b);L.DomEvent.on(b,'click',locate);return b}});
 new Locate().addTo(map);
+/* pulsante sulla mappa, visibile solo quando ci sono anomalie: porta alla sezione nell'elenco */
+const AnomCtl=L.Control.extend({options:{position:'topright'},onAdd(){
+  const b=L.DomUtil.create('button','mapbtn anombtn');b.type='button';b.id='anomBtn';b.hidden=true;
+  L.DomEvent.disableClickPropagation(b);L.DomEvent.on(b,'click',goAnom);return b}});
+new AnomCtl().addTo(map);
 function locate(){
   const sec=$('nearSec'),msg=$('geoMsg');sec.hidden=false;msg.textContent='Rilevo la tua posizione…';
   getPos().then(m=>{

@@ -1,5 +1,6 @@
 // Server di prova: serve index.html e, sotto /tep/, i feed sintetici al posto del bucket S3 di TEP.
-// La pagina aperta su localhost legge da /tep/, come con TepServer. setStep(1) fa avanzare i mezzi.
+// La pagina aperta su localhost legge da /tep/, come con TepServer. setStep(1) fa avanzare i mezzi,
+// setShift(s) sposta in avanti di s secondi l'orario del feed, setStale(true) aggiunge un mezzo con la posizione vecchia.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const near = (s, dLat = 0, dLon = 0) => ({ lat: STOPS[s].lat + dLat, lon: STOPS[s].lon + dLon });
 
 /** mezzi per passo: label = matricola stabile; id = numero d'ordine che cambia a ogni lettura, come nel feed TEP */
-function vehicles(step) {
+function vehicles(step, ts, stale) {
   const v = [
     { label: '5110', route: '7', ...near(step ? 'S2' : 'S1', 0.0003), bearing: 150, speed: 6.5, status: 2, stop: step ? 'S2' : 'S1' },
     { label: '1753', ...near('S2', -0.0004), stop: 'S2' },
@@ -20,6 +21,8 @@ function vehicles(step) {
   ];
   // mezzo che compare solo dalla seconda lettura, per la verifica delle segnalazioni
   if (step) v.push({ label: '7777', route: '21', ...near('S4', 0.0005), bearing: 10, stop: 'S4' });
+  // mezzo con il localizzatore bloccato: posizione di 400 s più vecchia dell'orario del feed
+  if (stale) v.push({ label: '8888', route: '21', lat: 44.782, lon: 10.322, ts: ts - 400, stop: 'S2' });
   for (let k = 0; k < 12; k++) v.push({ label: String(300 + k), route: '21', lat: 44.79 - k * 0.002, lon: 10.33 - k * 0.0005, bearing: 200, stop: 'S2' });
   return v.map((x, i) => ({ ...x, id: String(1000001 + (i + step) % v.length) }));
 }
@@ -27,11 +30,11 @@ function vehicles(step) {
 export async function startServer() {
   const t0 = Math.floor(Date.now() / 1000);
   const gtfs = zip(network());
-  let step = 0;
+  let step = 0, shift = 0, stale = false;
   const feeds = () => {
-    const ts = Math.floor(Date.now() / 1000) - 20;
+    const ts = Math.floor(Date.now() / 1000) - 20 + shift;
     return {
-      'vehicle_positions.pb': vehicleFeed(ts, vehicles(step)),
+      'vehicle_positions.pb': vehicleFeed(ts, vehicles(step, ts, stale)),
       'trip_updates.pb': tripFeed(ts, [
         { label: '5110', stops: ['S1', 'S2', 'S3'].map((s, i) => ({ seq: i + 1, stop: s, delay: 150, time: t0 + 120 + i * 240 + 150 })) },
         { label: '1753', stops: ['S2', 'S3'].map((s, i) => ({ seq: i + 1, stop: s, delay: -75, time: t0 + 300 + i * 240 - 75 })) },
@@ -58,6 +61,9 @@ export async function startServer() {
   return {
     url: `http://localhost:${server.address().port}/`,
     setStep: n => { step = n },
+    // sposta in avanti l'orario del feed, per simulare una sosta lunga senza aspettare
+    setShift: s => { shift = s },
+    setStale: on => { stale = on },
     close: () => new Promise(r => server.close(r)),
   };
 }
