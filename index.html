@@ -110,7 +110,9 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .err code{font-size:13px}
 .err details{margin-top:6px;font-size:13px}.err summary{cursor:pointer}
 #geoMsg{margin:8px 0 0}
-.bus{position:relative;width:40px;height:40px}
+.bus{position:relative;width:40px;height:40px;transition:opacity .4s}
+.bus.a1{opacity:.75}.bus.a2{opacity:.5}
+@media(prefers-reduced-motion:reduce){.bus{transition:none}}
 /* Leaflet dà z-index:200 a ogni svg dentro .leaflet-map-pane: senza questi valori la goccia copre il numero */
 .leaflet-marker-icon .bus svg,.bus svg{z-index:0}
 .leaflet-marker-icon .bus b,.bus b{z-index:1}
@@ -296,6 +298,7 @@ input[aria-invalid=true]{border-color:var(--late);box-shadow:0 0 0 1px var(--lat
      <p class="legrow"><svg viewBox="0 3 40 40" width="32" height="32" aria-hidden="true" style="transform:rotate(45deg)"><path d="M20 1.5 L29.9 16.2 A12 12 0 1 1 10.1 16.2 Z" fill="#4363D8" stroke="#fff" stroke-width="2.5"/></svg><span>Il numero sul disco è la linea, la punta indica il senso di marcia. Il capolinea verso cui va il mezzo è scritto nell'elenco («verso …»).</span></p>
      <p>Le linee scelte, una o fino a tre con «Più linee insieme», restano salvate su questo dispositivo.</p>
      <p>I dati vengono da TEP, che li pubblica in formato aperto. Alcuni mezzi in servizio possono non comparire sulla mappa o avere una posizione imprecisa. Le posizioni arrivano circa ogni minuto, quindi possono essere un po' indietro rispetto al mezzo reale.</p>
+     <p class="legrow"><svg viewBox="0 3 40 40" width="32" height="32" aria-hidden="true" style="transform:rotate(45deg);opacity:.5"><path d="M20 1.5 L29.9 16.2 A12 12 0 1 1 10.1 16.2 Z" fill="#4363D8" stroke="#fff" stroke-width="2.5"/></svg><span>Un indicatore più chiaro ha una posizione vecchia di oltre un minuto e mezzo, più chiaro ancora oltre tre minuti. Nel dettaglio del mezzo è scritto quanto è vecchia.</span></p>
     </div>
    </details>
   </section>
@@ -636,6 +639,12 @@ const sty=r=>`--c:${r.color};--t:${r.text}`;
 const brg=(a,b,c,d)=>{const r=Math.PI/180,y=Math.sin((d-b)*r)*Math.cos(c*r),x=Math.cos(a*r)*Math.sin(c*r)-Math.sin(a*r)*Math.cos(c*r)*Math.cos((d-b)*r);return (Math.atan2(y,x)/r+360)%360};
 const nat=(a,b)=>String(a).localeCompare(String(b),'it',{numeric:true});
 const url=(n,bust)=>base+n+(bust?(base.includes('?')?'&':'?')+'t='+Date.now():'');
+/* età della posizione in parole, per il dettaglio e il suggerimento sull'indicatore */
+const agoLong=s=>{s=Math.max(0,s);if(s<10)return 'pochi secondi fa';
+  const r=Math.round(s/10)*10;if(r<60)return `circa ${r} secondi fa`;
+  const m=Math.round(s/60);return s<3600?`circa ${m} ${m===1?'minuto':'minuti'} fa`:"più di un'ora fa"};
+/* l'indicatore si schiarisce quando la posizione invecchia: TEP campiona circa ogni minuto, quindi fino a 90 s è normale */
+const AGE1=90,AGE2=180,ageLvl=v=>{const a=v.ts?now()-v.ts:0;return a>AGE2?2:a>AGE1?1:0};
 const ago=s=>s<60?Math.max(0,Math.round(s))+' s fa':s<3600?Math.round(s/60)+' min fa':Math.round(s/3600)+' h fa';
 const hhmm=t=>new Date(t*1000).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
 const kmh=x=>x==null||!isFinite(x)?'—':Math.round(x)+' km/h';
@@ -760,7 +769,7 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function moveTo(v,lat,lon){
   v.lat=lat;v.lon=lon;
   if(!v.marker){v.marker=L.marker([lat,lon],{icon:icon(v),keyboard:false,riseOnHover:true});v.iconKey=key(v);
-    v.marker.bindTooltip(()=>esc(`Linea ${route(v.route).short} · ${title(v)} · mezzo ${v.label}${ANOM.has(v.id)?' · '+anomTxt(ANOM.get(v.id)).toLowerCase():''}`),{direction:'top',offset:[0,-18]});
+    v.marker.bindTooltip(()=>esc(`Linea ${route(v.route).short} · ${title(v)} · mezzo ${v.label}${ANOM.has(v.id)?' · '+anomTxt(ANOM.get(v.id)).toLowerCase():''}${v.ts?' · posizione di '+agoLong(now()-v.ts):''}`),{direction:'top',offset:[0,-18]});
     v.marker.on('click',()=>selectVehicle(v.id));return}
   const from=v.marker.getLatLng();
   if(reduce||(from.lat===lat&&from.lng===lon)){v.marker.setLatLng([lat,lon]);return}
@@ -769,10 +778,10 @@ function step(t){
   for(const v of anim){const k=Math.min(1,(t-v.t0)/1200),e=k*(2-k);
     v.marker.setLatLng([v.from[0]+(v.lat-v.from[0])*e,v.from[1]+(v.lon-v.from[1])*e]);if(k>=1)anim.delete(v)}
   raf=anim.size?requestAnimationFrame(step):0}
-const key=v=>[v.route,v.bearing==null?'':Math.round(v.bearing/5),v.id===selVeh,ANOM.has(v.id)].join('|');
+const key=v=>[v.route,v.bearing==null?'':Math.round(v.bearing/5),v.id===selVeh,ANOM.has(v.id),ageLvl(v)].join('|');
 function icon(v){const r=route(v.route),s=String(r.short);
   return L.divIcon({className:'',iconSize:[40,40],iconAnchor:[20,20],
-    html:`<div class="bus${v.id===selVeh?' sel':''}" style="${sty(r)}"><svg viewBox="0 3 40 40" aria-hidden="true"${v.bearing!=null?` style="transform:rotate(${Math.round(v.bearing)}deg)"`:''}><path d="${v.bearing!=null?'M20 1.5 L29.9 16.2 A12 12 0 1 1 10.1 16.2 Z':'M32 23 A12 12 0 1 1 8 23 A12 12 0 1 1 32 23 Z'}"/></svg><b class="${s.length>3?'s':''}">${esc(s.slice(0,5))}</b>${ANOM.has(v.id)?'<i class="wb">!</i>':''}</div>`})}
+    html:`<div class="bus${v.id===selVeh?' sel':''}${ageLvl(v)?' a'+ageLvl(v):''}" style="${sty(r)}"><svg viewBox="0 3 40 40" aria-hidden="true"${v.bearing!=null?` style="transform:rotate(${Math.round(v.bearing)}deg)"`:''}><path d="${v.bearing!=null?'M20 1.5 L29.9 16.2 A12 12 0 1 1 10.1 16.2 Z':'M32 23 A12 12 0 1 1 8 23 A12 12 0 1 1 32 23 Z'}"/></svg><b class="${s.length>3?'s':''}">${esc(s.slice(0,5))}</b>${ANOM.has(v.id)?'<i class="wb">!</i>':''}</div>`})}
 
 function render(){
   ANOM=findAnom();
@@ -792,6 +801,11 @@ function tick(){
   const txt=`${n} ${n===1?'mezzo':'mezzi'}${RSEL.size?(RSEL.size===1?' sulla linea ':' sulle linee ')+andList(selNames()):''} · dati di ${ago(age)}`;
   setStatus(lastErr?'err':age>120?'warn':'ok',lastErr?txt+' · ultimo tentativo fallito':txt)}
 setInterval(tick,1000);
+/* fra una lettura e l'altra si aggiornano l'età scritta nel dettaglio e lo schiarimento degli indicatori */
+function ageRefresh(){
+  const v=selVeh&&V.get(selVeh),d=$('dAge');if(v&&d&&v.ts)d.textContent=agoLong(now()-v.ts);
+  for(const v of V.values())if(v.marker&&v.iconKey!==key(v)){v.iconKey=key(v);v.marker.setIcon(icon(v))}}
+setInterval(ageRefresh,2000);
 
 function renderLines(){
   const cnt=new Map();for(const v of V.values())cnt.set(v.route,(cnt.get(v.route)||0)+1);
@@ -893,12 +907,12 @@ function renderDetail(){
   /* il dettaglio si ridisegna a ogni lettura del feed: si conserva l'elemento che ha il focus */
   const keep=box.contains(document.activeElement)?document.activeElement.id:null;
   box.hidden=false;document.body.classList.add('sheet');
-  box.innerHTML=`<div class="grip" aria-hidden="true"></div><div class="dhead"><span class="badge" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><div><h2 id="dTitle" class="dtitle" tabindex="-1"><span class="sr">Linea ${esc(r.short)}, </span>${esc(title(v))}</h2><span class="muted">Mezzo ${esc(v.label)}</span></div><button class="btn x" type="button" id="close" aria-label="Chiudi il dettaglio del mezzo">✕</button></div>
+  box.innerHTML=`<div class="grip" aria-hidden="true"></div><div class="dhead"><span class="badge" style="${sty(r)}" aria-hidden="true">${esc(r.short)}</span><div><h2 id="dTitle" class="dtitle" tabindex="-1"><span class="sr">Linea ${esc(r.short)}, </span>${esc(title(v))}</h2><span class="muted">Mezzo ${esc(v.label)}${v.ts?` · posizione di <span id="dAge">${agoLong(now()-v.ts)}</span>`:''}</span></div><button class="btn x" type="button" id="close" aria-label="Chiudi il dettaglio del mezzo">✕</button></div>
   <dl class="kv">
    <div class="wide"><dt>Dove si trova</dt><dd>${st||v.stopId?esc(stopPhrase(v,st?.name||v.stopId)):'Posizione senza fermata associata'}</dd></div>
    ${ANOM.has(v.id)?`<div class="wide still"><dt>Anomalia</dt><dd>${esc(anomTxt(ANOM.get(v.id)))}</dd></div>`:''}
    <div><dt>Rispetto all'orario</dt><dd class="${delayCls(d)}">${d==null?'dato non disponibile':fmtDelay(d)}</dd></div>
-   <div><dt>Posizione rilevata</dt><dd>${v.ts?hhmm(v.ts)+' ('+ago(now()-v.ts)+')':'—'}</dd></div>
+   <div><dt>Posizione rilevata</dt><dd>${v.ts?'alle '+hhmm(v.ts):'—'}</dd></div>
    ${me?`<div><dt>Distanza da te</dt><dd>${fmtD(TEP.haversine(me.lat,me.lon,v.lat,v.lon))}</dd></div>`:''}
   </dl>
   ${next?`<h3>Prossime fermate</h3><ol class="next">${next}</ol>`:''}`;

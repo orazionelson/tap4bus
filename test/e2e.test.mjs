@@ -89,11 +89,23 @@ test('dettaglio del mezzo: testi, focus ed Esc', async t => {
   assert.match(d, /Vicino alla fermata Barriera Repubblica/, 'senza current_status');
   assert.match(d, /1 min in anticipo/);
   assert.doesNotMatch(d, /km\/h/, 'niente velocità nelle viste per i passeggeri');
+  assert.match(d, /Mezzo 1753 · posizione di circa [23]0 secondi fa/, 'età della posizione scritta sotto il titolo');
+  assert.match(d, /Posizione rilevata\s*alle \d\d:\d\d/);
   await p.keyboard.press('Escape');
   assert.equal(await p.$eval('#detail', e => e.hidden), true);
   assert.equal(await focused(p), '1753', 'il focus torna alla voce dell\'elenco');
   await p.click('[data-v="5110"]');
   assert.match((await texts(p, '#detail'))[0], /Diretto a .*3 min di ritardo/);
+});
+
+test('indicatori più chiari quando la posizione invecchia', async t => {
+  const { p } = await open(t);
+  await p.waitForSelector('.m .bus');
+  assert.equal(await p.$$eval('.m .bus.a1, .m .bus.a2', n => n.length), 0, 'posizioni recenti a piena intensità');
+  server.setStale(true);   // mezzo 8888 con la posizione di 400 s prima
+  await p.waitForFunction(() => document.querySelectorAll('.m .bus.a2').length === 1, null, { timeout: 10000 });
+  assert.equal(await p.$eval('.m .bus.a2 b', e => e.textContent), '21');
+  assert.equal(await p.$$eval('.m .bus.a1', n => n.length), 0);
 });
 
 test('barra delle schede fissa sul telefono, senza coprire ciò che riceve il focus', async t => {
