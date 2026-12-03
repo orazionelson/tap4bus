@@ -1281,7 +1281,14 @@ async function geocode(q){
   const wait=1100-(Date.now()-lastGeo);if(wait>0)await new Promise(r=>setTimeout(r,wait));lastGeo=Date.now();
   const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=it&accept-language=it&bounded=1&viewbox=9.40,45.15,10.55,44.30&q='+encodeURIComponent(q));
   if(!r.ok)throw Error('ricerca indirizzi: HTTP '+r.status);
-  const a=(await r.json()).map(x=>({lat:+x.lat,lon:+x.lon,name:x.display_name}));GEO.set(q,a);return a}
+  /* il riquadro di ricerca comprende anche Piacenza: si tengono i risultati della provincia di Parma, prima quelli del comune,
+     riconosciuti dal CAP (da 43121 a 43126) */
+  const a=rankPlaces((await r.json()).map(x=>({lat:+x.lat,lon:+x.lon,name:x.display_name,city:/, 4312\d,/.test(x.display_name)?'Parma':''}))
+    .filter(x=>/(^|, )Parma(,|$)/.test(x.name)));GEO.set(q,a);return a}
+/* luoghi in ordine utile: prima il comune di Parma, poi per distanza dal centro */
+const PRC={lat:44.8015,lon:10.3279};
+const distC=x=>TEP.haversine(PRC.lat,PRC.lon,x.lat,x.lon);
+const rankPlaces=a=>a.map((x,i)=>({x,i,c:x.city==='Parma'?0:1,d:distC(x)})).sort((p,q)=>p.c-q.c||p.d-q.d||p.i-q.i).map(o=>o.x);
 const shortName=s=>s.split(',').slice(0,3).join(',').trim();
 const PICK={from:{q:'',list:[],i:0},to:{q:'',list:[],i:0}};
 const fieldErr=(k,msg)=>Object.assign(Error(msg),{field:k});
@@ -1311,21 +1318,28 @@ const fold=t=>String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const AC={from:{items:[],act:-1,t:0,ctl:null},to:{items:[],act:-1,t:0,ctl:null}},PH=new Map();
 async function photon(q,signal){
   const key=fold(q);if(PH.has(key))return PH.get(key);
-  const r=await fetch('https://photon.komoot.io/api/?lang=it&limit=6&lat=44.8015&lon=10.3279&bbox=9.40,44.30,10.55,45.15&q='+encodeURIComponent(q),{signal});
+  /* niente parametro lang: il server pubblico accetta solo default, de, en e fr e con lang=it risponde 400.
+     La lingua arriva dall'intestazione Accept-Language del browser */
+  const r=await fetch('https://photon.komoot.io/api/?limit=10&lat=44.8015&lon=10.3279&bbox=9.40,44.30,10.55,45.15&q='+encodeURIComponent(q),{signal});
   if(!r.ok)throw Error('Photon: HTTP '+r.status);
   const seen=new Set(),out=[];
   for(const f of (await r.json()).features||[]){
     const p=f.properties||{},[lon,lat]=f.geometry?.coordinates||[];if(!isFinite(lat)||!isFinite(lon))continue;
+    if(p.county&&p.county!=='Parma')continue;
     const main=p.street?(p.street+(p.housenumber?' '+p.housenumber:'')):(p.name||'');if(!main)continue;
     const named=p.name&&p.street&&p.name!==p.street?p.name+', ':'';
     const label=named+main,place=[p.district||p.locality,p.city||p.county].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join(', ');
     const k=fold(label+'|'+place);if(seen.has(k))continue;seen.add(k);
-    out.push({label,detail:place,kind:p.osm_key==='highway'&&!p.housenumber?'Via':p.housenumber?'Indirizzo':'Luogo',lat,lon,name:label+(place?', '+place:'')})}
-  PH.set(key,out);return out}
+    out.push({label,detail:place,kind:p.osm_key==='highway'&&!p.housenumber?'Via':p.housenumber?'Indirizzo':'Luogo',lat,lon,city:p.city||'',name:label+(place?', '+place:'')})}
+  const res=rankPlaces(out).slice(0,6);PH.set(key,res);return res}
+/* fermate: prima quelle il cui nome comincia con il testo scritto, poi per distanza dal centro di Parma.
+   Le fermate lontane dalla città dicono quanto lo sono, perché la rete TEP copre tutta la provincia */
 function stopSugg(q){
-  const f=fold(q),a=[],b=[];
-  for(const v of STOPN.values()){const i=v.n.indexOf(f);if(i===0)a.push(v);else if(i>0)b.push(v)}
-  return [...a,...b].slice(0,3).map(v=>({label:v.name,detail:'Fermata TEP',kind:'Fermata',lat:v.lat,lon:v.lon,name:v.name}))}
+  const f=fold(q),a=[];
+  for(const v of STOPN.values()){const i=v.n.indexOf(f);if(i>=0)a.push({v,p:i===0?0:1,d:distC(v)})}
+  return a.sort((x,y)=>x.p-y.p||x.d-y.d).slice(0,3).map(({v,d})=>({label:v.name,detail:d>7000?`Fermata TEP, a ${Math.round(d/1000)} km dal centro di Parma`:'Fermata TEP',kind:'Fermata',lat:v.lat,lon:v.lon,name:v.name}))}
+/* chi scrive «via …», «piazza …» e simili cerca un indirizzo: gli indirizzi vengono prima delle fermate */
+const ODO=/^(via|viale|v\.?le|piazza|p\.?za|piazzale|p\.?le|strada|str\.?|stradello|stradone|borgo|b\.?go|largo|vicolo|galleria|ponte|lungoparma|località|loc\.?)\s/i;
 function acRender(k){
   const A=AC[k],ul=$(k+'List'),inp=$(k),open=A.items.length>0;
   ul.hidden=!open;inp.setAttribute('aria-expanded',String(open));
@@ -1345,7 +1359,8 @@ function acInput(k){
     A.ctl=new AbortController();
     try{const ph=await photon(q,A.ctl.signal);if($(k).value.trim()!==q)return;
       const st=stopSugg(q),names=new Set(st.map(x=>fold(x.label)));
-      A.items=[...st,...ph.filter(x=>!names.has(fold(x.label)))].slice(0,8);A.act=-1;acRender(k)}
+      const adr=ph.filter(x=>!names.has(fold(x.label)));
+      A.items=(ODO.test(q)?[...adr,...st]:[...st,...adr]).slice(0,8);A.act=-1;acRender(k)}
     catch(e){/* senza Photon restano le fermate e la ricerca all'invio */}},300)}
 for(const k of ['from','to']){
   const inp=$(k),ul=$(k+'List');

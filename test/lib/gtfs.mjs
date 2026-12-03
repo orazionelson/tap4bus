@@ -7,6 +7,9 @@ export const STOPS = {
   S2: { name: 'Barriera Repubblica', lat: 44.7990, lon: 10.3330 },
   S3: { name: 'Ospedale Maggiore', lat: 44.8030, lon: 10.3110 },
   S4: { name: 'Campus Scienze', lat: 44.7650, lon: 10.3120 },
+  // fermate senza corse, per i suggerimenti: una omonima fuori città e una in città
+  S5: { name: 'Fidenza Via XXIV Maggio', lat: 44.8660, lon: 10.0600 },
+  S6: { name: 'Via XXIV Maggio Lubiana', lat: 44.7860, lon: 10.3590 },
 };
 
 /** secondi dalla mezzanotte, ora di Roma */

@@ -22,8 +22,14 @@ test.before(async () => {
 test.after(async () => { await browser?.close(); await server?.close() });
 
 const PHOTON = { features: [
-  { geometry: { coordinates: [10.3285, 44.8086] }, properties: { osm_key: 'highway', street: 'Via Nello Brambilla', city: 'Parma', district: 'Santa Margherita' } },
-  { geometry: { coordinates: [10.3290, 44.8090] }, properties: { osm_key: 'place', street: 'Via Nello Brambilla', housenumber: '12', city: 'Parma' } },
+  { geometry: { coordinates: [10.3285, 44.8086] }, properties: { osm_key: 'highway', street: 'Via Nello Brambilla', city: 'Parma', county: 'Parma', district: 'Santa Margherita' } },
+  { geometry: { coordinates: [10.3290, 44.8090] }, properties: { osm_key: 'place', street: 'Via Nello Brambilla', housenumber: '12', city: 'Parma', county: 'Parma' } },
+] };
+// come risponde Photon a «via XXIV Maggio»: prima Fontanellato, poi Parma; Piacenza è dentro il riquadro di ricerca
+const PHOTON_XXIV = { features: [
+  { geometry: { coordinates: [10.1716, 44.8805] }, properties: { osm_key: 'highway', name: 'via XXIV Maggio', city: 'Fontanellato', county: 'Parma', district: 'Priorato' } },
+  { geometry: { coordinates: [9.6826, 45.0478] }, properties: { osm_key: 'highway', name: 'Via Ventiquattro Maggio', city: 'Piacenza', county: 'Piacenza' } },
+  { geometry: { coordinates: [10.3591, 44.7859] }, properties: { osm_key: 'highway', name: 'Via Ventiquattro Maggio', city: 'Parma', county: 'Parma', district: 'Lubiana' } },
 ] };
 
 /** apre la pagina in un contesto nuovo; restituisce la pagina, gli errori JS e le chiamate a Photon e Nominatim */
@@ -36,7 +42,9 @@ async function open(t, { width = 1280, height = 800, hash = '', step = 0 } = {})
   await ctx.route('https://unpkg.com/**', r => r.fulfill(r.request().url().endsWith('.js') ? { contentType: 'text/javascript', body: STUB } : { contentType: 'text/css', body: CSS }));
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
   const calls = { photon: [], nominatim: [] };
-  await ctx.route('https://photon.komoot.io/**', r => { calls.photon.push(new URL(r.request().url()).searchParams.get('q')); r.fulfill({ contentType: 'application/json', body: JSON.stringify(PHOTON) }) });
+  await ctx.route('https://photon.komoot.io/**', r => { const u = new URL(r.request().url()); calls.photon.push(u.searchParams.get('q'));
+    if (u.searchParams.has('lang')) return r.fulfill({ status: 400, contentType: 'application/json', body: '{"lang":"not supported"}' });   // come il server pubblico
+    r.fulfill({ contentType: 'application/json', body: JSON.stringify(/xxiv/i.test(u.searchParams.get('q')) ? PHOTON_XXIV : PHOTON) }) });
   await ctx.route('https://nominatim.openstreetmap.org/**', r => { calls.nominatim.push(new URL(r.request().url()).searchParams.get('q')); r.fulfill({ contentType: 'application/json', body: '[]' }) });
   const p = await ctx.newPage(), errors = [];
   p.on('pageerror', e => errors.push(e.message));
@@ -235,6 +243,22 @@ test('viaggio: completamento automatico con Photon', async t => {
   await p.fill('#to', ''); await p.click('#to'); await p.keyboard.type('Barr', { delay: 30 });
   await p.waitForSelector('#toList li');
   assert.match((await texts(p, '#toList li'))[0], /Fermata\s*Barriera Repubblica/);
+});
+
+test('viaggio: «via XXIV Maggio» propone prima la via di Parma, le fermate lontane dicono la distanza', async t => {
+  const { p } = await open(t, { hash: '#viaggio' });
+  await p.click('#from'); await p.keyboard.type('via XXIV Maggio', { delay: 20 });
+  await p.waitForFunction(() => document.querySelectorAll('#fromList li').length === 4, null, { timeout: 5000 });
+  const li = await p.$$eval('#fromList li', n => n.map(x => [...x.children].map(c => c.textContent).join(' | ')));
+  assert.deepEqual(li, [
+    'Via | Via Ventiquattro Maggio | Lubiana, Parma',
+    'Via | via XXIV Maggio | Priorato, Fontanellato',
+    'Fermata | Via XXIV Maggio Lubiana | Fermata TEP',
+    'Fermata | Fidenza Via XXIV Maggio | Fermata TEP, a 22 km dal centro di Parma',
+  ], 'indirizzi prima delle fermate, Parma prima della provincia, Piacenza esclusa');
+  await p.fill('#from', ''); await p.keyboard.type('XXIV', { delay: 20 });
+  await p.waitForFunction(() => /Via XXIV Maggio Lubiana/.test(document.querySelector('#fromList li')?.textContent || ''));
+  assert.match((await texts(p, '#fromList li'))[0], /^Fermata/, 'senza «via» le fermate restano in cima, la più vicina prima');
 });
 
 test('viaggio: sulla mappa solo i mezzi nel senso giusto prima della fermata di salita', async t => {
